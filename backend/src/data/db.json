@@ -1,0 +1,149 @@
+{
+  "calendars": [
+    {
+      "id": "cal-work",
+      "name": "Lịch Công việc",
+      "description": "Các cuộc họp, deadline và công việc hàng ngày tại công ty",
+      "color": "#3b82f6",
+      "isDefault": true,
+      "isVisible": true
+    },
+    {
+      "id": "cal-personal",
+      "name": "Lịch Cá nhân",
+      "description": "Sinh hoạt cá nhân, thể thao, gia đình và giải trí",
+      "color": "#10b981",
+      "isDefault": false,
+      "isVisible": true
+    },
+    {
+      "id": "cal-study",
+      "name": "Học tập & Dự án",
+      "description": "Lịch học, nghiên cứu và các mốc đồ án môn học",
+      "color": "#8b5cf6",
+      "isDefault": false,
+      "isVisible": true
+    }
+  ],
+  "events": [
+    {
+      "id": "evt-1",
+      "calendarId": "cal-work",
+      "title": "Họp Sprint Planning đầu tuần",
+      "description": "Thảo luận mục tiêu sprint và phân chia task cho các thành viên trong nhóm.",
+      "startTime": "2026-11-04T02:00:00.000Z",
+      "endTime": "2026-11-04T03:30:00.000Z",
+      "isAllDay": false,
+      "location": "Phòng họp A2 / Google Meet",
+      "color": "#3b82f6",
+      "category": "Meeting",
+      "recurrence": {
+        "frequency": "WEEKLY",
+        "count": 8
+      },
+      "reminderMinutes": [10, 30],
+      "updatedAt": "2026-11-04T00:00:00.000Z"
+    },
+    {
+      "id": "evt-2",
+      "calendarId": "cal-work",
+      "title": "Review Thiết kế Kiến trúc Fullstack",
+      "description": "Kiểm tra cấu trúc API Backend và tích hợp FullCalendar ở Frontend.",
+      "startTime": "2026-11-05T07:00:00.000Z",
+      "endTime": "2026-11-05T08:30:00.000Z",
+      "isAllDay": false,
+      "location": "Phòng Lab 302",
+      "color": "#2563eb",
+      "category": "Work",
+      "recurrence": null,
+      "reminderMinutes": [15, 60],
+      "updatedAt": "2026-11-04T00:00:00.000Z"
+    },
+    {
+      "id": "evt-3",
+      "calendarId": "cal-personal",
+      "title": "Ngày bảo dưỡng sức khỏe & Đọc sách",
+      "description": "Dành cả ngày nghỉ ngơi, đọc sách chuyên ngành và dọn dẹp không gian sống.",
+      "startTime": "2026-11-06",
+      "endTime": "2026-11-06",
+      "isAllDay": true,
+      "location": "Nhà riêng",
+      "color": "#10b981",
+      "category": "Personal",
+      "recurrence": null,
+      "reminderMinutes": [1440],
+      "updatedAt": "2026-11-04T00:00:00.000Z"
+    },
+    {
+      "id": "evt-4",
+      "calendarId": "cal-personal",
+      "title": "Chạy bộ & Tập thể dục buổi chiều",
+      "description": "Rèn luyện thể lực 45 phút mỗi ngày tại công viên.",
+      "startTime": "2026-11-04T10:30:00.000Z",
+      "endTime": "2026-11-04T11:30:00.000Z",
+      "isAllDay": false,
+      "location": "Công viên trung tâm",
+      "color": "#059669",
+      "category": "Health",
+      "recurrence": {
+        "frequency": "DAILY",
+        "endDate": "2026-11-15"
+      },
+      "reminderMinutes": [10],
+      "updatedAt": "2026-11-04T00:00:00.000Z"
+    },
+    {
+      "id": "evt-5",
+      "calendarId": "cal-study",
+      "title": "Nộp & Báo cáo tiến độ Đồ án Công nghệ Web",
+      "description": "Hoàn thiện bộ khung dự án Website Theo Dõi Lịch và Sự Kiện kèm Unit Test.",
+      "startTime": "2026-11-07T01:30:00.000Z",
+      "endTime": "2026-11-07T04:00:00.000Z",
+      "isAllDay": false,
+      "location": "Giảng đường B1",
+      "color": "#8b5cf6",
+      "category": "Study",
+      "recurrence": null,
+      "reminderMinutes": [30, 1440],
+      "updatedAt": "2026-11-04T00:00:00.000Z"
+    }
+  ],
+  "attendees": [
+    {
+      "id": "att-1",
+      "eventId": "evt-1",
+      "email": "developer.fe@localhost.local",
+      "status": "ACCEPTED"
+    },
+    {
+      "id": "att-2",
+      "eventId": "evt-1",
+      "email": "developer.be@localhost.local",
+      "status": "ACCEPTED"
+    },
+    {
+      "id": "att-3",
+      "eventId": "evt-2",
+      "email": "techlead@localhost.local",
+      "status": "PENDING"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-1",
+      "type": "REMINDER",
+      "message": "Nhắc lịch: Họp Sprint Planning đầu tuần sẽ diễn ra sau 10 phút",
+      "eventId": "evt-1",
+      "isRead": false,
+      "createdAt": "2026-11-04T01:50:00.000Z"
+    },
+    {
+      "id": "notif-2",
+      "type": "REMINDER",
+      "message": "Nhắc lịch: Nộp & Báo cáo tiến độ Đồ án Công nghệ Web vào ngày 07/11/2026",
+      "eventId": "evt-5",
+      "isRead": false,
+      "createdAt": "2026-11-04T02:00:00.000Z"
+    }
+  ]
+}

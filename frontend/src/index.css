@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom styling for FullCalendar to blend with Tailwind UI */
+.fc {
+  font-family: inherit;
+}
+
+.fc .fc-toolbar-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.fc .fc-button-primary {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+  font-weight: 500;
+  text-transform: capitalize;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+
+.fc .fc-button-primary:hover {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.fc .fc-button-primary:not(:disabled).fc-button-active,
+.fc .fc-button-primary:not(:disabled):active {
+  background-color: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.fc .fc-daygrid-day.fc-day-today,
+.fc .fc-timegrid-col.fc-day-today {
+  background-color: #eff6ff !important;
+}
+
+.fc-event {
+  cursor: pointer;
+  border-radius: 0.375rem;
+  padding: 1px 4px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
