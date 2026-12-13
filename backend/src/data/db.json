@@ -155,6 +155,24 @@
         15
       ],
       "updatedAt": "2026-12-12T11:08:07.106Z"
+    },
+    {
+      "id": "evt-1797074391390-21ee14d9",
+      "calendarId": "cal-work",
+      "title": "test",
+      "description": "hehe",
+      "startTime": "2026-12-12T11:23:00.000Z",
+      "endTime": "2026-12-12T15:00:00.000Z",
+      "isAllDay": false,
+      "location": "test",
+      "color": "#3b82f6",
+      "category": "Work",
+      "recurrence": null,
+      "reminderMinutes": [
+        1,
+        15
+      ],
+      "updatedAt": "2026-12-12T11:21:31.462Z"
     }
   ],
   "attendees": [
@@ -231,14 +249,22 @@
       "type": "REMINDER",
       "message": "Nhắc lịch: Testing DMs sẽ diễn ra sau 5 phút",
       "eventId": "evt-1797073678655-98354f6b",
-      "isRead": false,
+      "isRead": true,
       "createdAt": "2026-12-12T11:11:07.716Z"
+    },
+    {
+      "id": "notif-1797074548552-03800734",
+      "type": "REMINDER",
+      "message": "Nhắc lịch: test sẽ diễn ra sau 1 phút",
+      "eventId": "evt-1797074391390-21ee14d9",
+      "isRead": false,
+      "createdAt": "2026-12-12T11:22:28.550Z"
     }
   ],
   "sentInAppReminders": [
-    "evt-1797073678655-98354f6b::2026-12-12T11:15:00.000Z::5"
+    "evt-1797074391390-21ee14d9::2026-12-12T11:23:00.000Z::1"
   ],
   "sentDiscordReminders": [
-    "evt-1797073678655-98354f6b::2026-12-12T11:15:00.000Z::5"
+    "evt-1797074391390-21ee14d9::2026-12-12T11:23:00.000Z::1"
   ]
 }
