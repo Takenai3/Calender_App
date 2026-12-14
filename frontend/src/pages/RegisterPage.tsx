@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { AlertCircle, CalendarDays, Lock, Mail, User } from 'lucide-react';
+import { AlertCircle, Lock, Mail, User } from 'lucide-react';
 import { authApi } from '../api/authApi';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -62,9 +62,7 @@ export const RegisterPage: React.FC = () => {
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-6 py-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <CalendarDays className="h-6 w-6" />
-          </div>
+          <img src="/logo.png" alt="Logo" className="mx-auto mb-3 h-12 w-12 rounded-xl object-contain" />
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
             Tạo tài khoản mới
           </h1>

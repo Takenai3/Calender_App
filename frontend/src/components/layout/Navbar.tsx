@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Filter, LogOut, Plus, Search, Settings, User, X } from 'lucide-react';
+import { Filter, LogOut, Plus, Search, Settings, User, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Notification } from '../../types/models';
 import { NotificationBell } from './NotificationBell';
@@ -42,9 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <CalendarDays className="h-6 w-6" />
-          </div>
+          <img src="/logo.png" alt="Logo" className="h-9 w-9 rounded-xl object-contain" />
           <div>
             <h1 className="text-lg font-bold tracking-tight text-slate-900">
               Lịch &amp; Sự Kiện
