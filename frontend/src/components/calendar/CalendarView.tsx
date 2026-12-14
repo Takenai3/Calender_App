@@ -1,11 +1,62 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin, { EventResizeDoneArg } from '@fullcalendar/interaction';
-import { DateSelectArg, EventClickArg, EventDropArg } from '@fullcalendar/core';
+import {
+  DateSelectArg,
+  DatesSetArg,
+  EventClickArg,
+  EventContentArg,
+  EventDropArg
+} from '@fullcalendar/core';
+import viLocale from '@fullcalendar/core/locales/vi';
+import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { CalendarDisplayEvent, Event } from '../../types/models';
 import { addDaysToDateOnly, formatDateOnly } from '../../utils/dateUtils';
+
+type ViewName = 'dayGridMonth' | 'timeGridWeek' | 'timeGridDay';
+
+const VIEW_OPTIONS: { value: ViewName; label: string }[] = [
+  { value: 'dayGridMonth', label: 'Tháng' },
+  { value: 'timeGridWeek', label: 'Tuần' },
+  { value: 'timeGridDay', label: 'Ngày' }
+];
+
+/** Screen-reader names for the prev/next arrows, matched to the active view. */
+const NAV_LABELS: Record<ViewName, { prev: string; next: string }> = {
+  dayGridMonth: { prev: 'Tháng trước', next: 'Tháng sau' },
+  timeGridWeek: { prev: 'Tuần trước', next: 'Tuần sau' },
+  timeGridDay: { prev: 'Ngày trước', next: 'Ngày sau' }
+};
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function renderEventContent(arg: EventContentArg): React.ReactNode {
+  const props = arg.event.extendedProps as { isRecurringInstance?: boolean; originalEvent?: Event };
+  const color = arg.event.backgroundColor || '#5C5570';
+  const style = { '--lv-color': color } as React.CSSProperties;
+  const isRecurring = Boolean(props.originalEvent?.recurrence);
+
+  if (arg.view.type.startsWith('timeGrid') && !arg.event.allDay) {
+    return (
+      <div className="lv-block" style={style}>
+        <div className="lv-block-time">{arg.timeText}</div>
+        <div className="lv-block-title">{arg.event.title}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`lv-chip ${arg.event.allDay ? 'lv-chip-allday' : ''}`} style={style}>
+      {!arg.event.allDay && arg.timeText && <span className="lv-chip-time">{arg.timeText}</span>}
+      <span className="lv-chip-title">{arg.event.title}</span>
+      {isRecurring && <Repeat aria-label="Lặp lại" className="h-3 w-3 shrink-0 opacity-60" />}
+    </div>
+  );
+}
 
 export interface SelectedDateRange {
   startTime: string;
@@ -22,6 +73,10 @@ interface CalendarViewProps {
     payload: { startTime: string; endTime: string; isAllDay: boolean }
   ) => Promise<void>;
   onRecurringDragNotice: (message: string) => void;
+  /** When set, the calendar jumps to this date (e.g. from the mini month). */
+  focusDate?: Date | null;
+  /** Reports the date the current view is centred on, so the mini month can follow. */
+  onViewDateChange?: (date: Date) => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -29,8 +84,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onDateSelect,
   onEventClick,
   onEventTimeChange,
-  onRecurringDragNotice
+  onRecurringDragNotice,
+  focusDate,
+  onViewDateChange
 }) => {
+  const calendarRef = useRef<FullCalendar>(null);
+  const [title, setTitle] = useState('');
+  const [activeView, setActiveView] = useState<ViewName>('dayGridMonth');
+  const [isPhone] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
+  );
+
+  useEffect(() => {
+    if (!focusDate) return;
+    calendarRef.current?.getApi().gotoDate(focusDate);
+  }, [focusDate]);
+
+  const api = () => calendarRef.current?.getApi();
+
+  const handleDatesSet = (arg: DatesSetArg) => {
+    setTitle(capitalize(arg.view.title));
+    setActiveView(arg.view.type as ViewName);
+    onViewDateChange?.(arg.view.calendar.getDate());
+  };
   // FullCalendar uses exclusive end dates for all-day events, whereas db.json stores inclusive dates.
   const fullCalendarEvents = useMemo(
     () =>
@@ -94,7 +170,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (props.isRecurringInstance) {
       info.revert();
       onRecurringDragNotice(
-        'Không thể kéo-thả trực tiếp bản sao sự kiện lặp. Vui lòng click vào sự kiện để chỉnh sửa chuỗi sự kiện gốc.'
+        'Không kéo thả được từng buổi của sự kiện lặp. Mở sự kiện để đổi giờ cho cả chuỗi.'
       );
       return;
     }
@@ -142,34 +218,99 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <div className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <FullCalendar
-        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-        initialView="dayGridMonth"
-        headerToolbar={{
-          left: 'prev,next today',
-          center: 'title',
-          right: 'dayGridMonth,timeGridWeek,timeGridDay'
-        }}
-        buttonText={{
-          today: 'Hôm nay',
-          month: 'Tháng',
-          week: 'Tuần',
-          day: 'Ngày'
-        }}
-        selectable={true}
-        selectMirror={true}
-        editable={true}
-        dayMaxEvents={true}
-        weekends={true}
-        events={fullCalendarEvents}
-        select={handleDateSelect}
-        eventClick={handleEventClick}
-        eventDrop={(arg) => void handleTimeMutation(arg)}
-        eventResize={(arg) => void handleTimeMutation(arg)}
-        height="auto"
-        contentHeight={680}
-      />
-    </div>
+    <section
+      aria-label="Lịch"
+      className="flex h-[min(80vh,760px)] min-w-0 flex-1 flex-col rounded-2xl bg-white p-3 shadow-lift sm:p-5 lg:h-[calc(100vh-6.5rem)] lg:min-h-[600px]"
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-2 sm:mb-4 sm:gap-x-3">
+        <div className="order-2 flex items-center sm:order-1 sm:gap-1">
+          <button
+            type="button"
+            onClick={() => api()?.prev()}
+            className="rounded-lg p-2 text-ink-600 transition hover:bg-frost hover:text-ink-900"
+            aria-label={NAV_LABELS[activeView].prev}
+            title={NAV_LABELS[activeView].prev}
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => api()?.next()}
+            className="rounded-lg p-2 text-ink-600 transition hover:bg-frost hover:text-ink-900"
+            aria-label={NAV_LABELS[activeView].next}
+            title={NAV_LABELS[activeView].next}
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => api()?.today()}
+          className="order-3 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-ink-700 transition hover:border-ink-300 hover:text-ink-900 sm:order-2"
+        >
+          Hôm nay
+        </button>
+
+        <h2 className="order-1 basis-[calc(100%-6rem)] font-display text-2xl font-bold leading-none text-ink-900 sm:order-3 sm:flex-1 sm:basis-auto sm:text-[1.7rem]">
+          {title}
+        </h2>
+
+        <div
+          role="tablist"
+          aria-label="Chế độ xem"
+          className="order-4 ml-auto flex rounded-lg bg-frost p-1"
+        >
+          {VIEW_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              role="tab"
+              aria-selected={activeView === opt.value}
+              onClick={() => api()?.changeView(opt.value)}
+              className={`rounded-md px-2.5 py-1 text-sm font-semibold transition sm:px-3 ${
+                activeView === opt.value
+                  ? 'bg-white text-ink-900 shadow-sm'
+                  : 'text-ink-500 hover:text-ink-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1">
+        <FullCalendar
+          ref={calendarRef}
+          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+          locale={viLocale}
+          initialView="dayGridMonth"
+          headerToolbar={false}
+          firstDay={1}
+          selectable={true}
+          selectMirror={true}
+          editable={true}
+          dayMaxEvents={isPhone ? 4 : 3}
+          weekends={true}
+          nowIndicator={true}
+          slotEventOverlap={false}
+          scrollTime="07:00:00"
+          eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+          slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+          dayHeaderFormat={isPhone ? { weekday: 'narrow' } : { weekday: 'short' }}
+          allDayText="Cả ngày"
+          moreLinkText={(n) => (isPhone ? `+${n}` : `+${n} sự kiện`)}
+          events={fullCalendarEvents}
+          eventContent={renderEventContent}
+          datesSet={handleDatesSet}
+          select={handleDateSelect}
+          eventClick={handleEventClick}
+          eventDrop={(arg) => void handleTimeMutation(arg)}
+          eventResize={(arg) => void handleTimeMutation(arg)}
+          height="100%"
+        />
+      </div>
+    </section>
   );
 };

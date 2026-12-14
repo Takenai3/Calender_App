@@ -27,6 +27,7 @@ import {
   fromFormInputValue,
   toFormInputValue
 } from '../../utils/dateUtils';
+import { ATTENDEE_STATUS_LABELS, categoryLabel } from '../../utils/labels';
 import { SelectedDateRange } from './CalendarView';
 
 const PRESET_CATEGORIES = ['Meeting', 'Work', 'Personal', 'Health', 'Study', 'General'];
@@ -39,14 +40,14 @@ const PRESET_REMINDERS = [
   { minutes: 1440, label: '1 ngày' }
 ];
 const PRESET_COLORS = [
-  '#3b82f6',
-  '#2563eb',
-  '#10b981',
-  '#059669',
-  '#8b5cf6',
-  '#f59e0b',
-  '#ef4444',
-  '#ec4899'
+  '#B92D3B',
+  '#E07A2E',
+  '#E9A92B',
+  '#3C9D6B',
+  '#2F8FA8',
+  '#4E78D8',
+  '#7B5CC9',
+  '#5C5570'
 ];
 
 interface EventModalProps {
@@ -196,7 +197,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       .catch((err) => {
         if (!cancelled) {
           setAttendeeError(
-            err instanceof Error ? err.message : 'Không thể tải danh sách người tham dự.'
+            err instanceof Error ? err.message : 'Chưa tải được danh sách người tham dự. Đóng rồi mở lại sự kiện để thử lại.'
           );
         }
       })
@@ -210,6 +211,15 @@ export const EventModal: React.FC<EventModalProps> = ({
       cancelled = true;
     };
   }, [isOpen, mode, event]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -262,7 +272,7 @@ export const EventModal: React.FC<EventModalProps> = ({
     if (!event) return;
     const trimmed = newAttendeeEmail.trim();
     if (!trimmed) {
-      setAttendeeError('Vui lòng nhập email người tham dự.');
+      setAttendeeError('Nhập email người tham dự để thêm.');
       return;
     }
 
@@ -276,7 +286,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setAttendees((prev) => [...prev, created]);
       setNewAttendeeEmail('');
     } catch (err) {
-      setAttendeeError(err instanceof Error ? err.message : 'Không thể thêm người tham dự.');
+      setAttendeeError(err instanceof Error ? err.message : 'Chưa thêm được người tham dự. Kiểm tra email rồi thử lại.');
     } finally {
       setAttendeeBusy(false);
     }
@@ -289,7 +299,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       const updated = await calendarApi.updateAttendeeStatus(id, status);
       setAttendees((prev) => prev.map((a) => (a.id === id ? updated : a)));
     } catch (err) {
-      setAttendeeError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái.');
+      setAttendeeError(err instanceof Error ? err.message : 'Chưa đổi được trạng thái. Thử lại sau giây lát.');
     } finally {
       setAttendeeBusy(false);
     }
@@ -302,7 +312,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       await calendarApi.deleteAttendee(id);
       setAttendees((prev) => prev.filter((a) => a.id !== id));
     } catch (err) {
-      setAttendeeError(err instanceof Error ? err.message : 'Không thể xóa người tham dự.');
+      setAttendeeError(err instanceof Error ? err.message : 'Chưa xóa được người tham dự. Thử lại sau giây lát.');
     } finally {
       setAttendeeBusy(false);
     }
@@ -318,12 +328,12 @@ export const EventModal: React.FC<EventModalProps> = ({
     }
 
     if (!calendarId) {
-      setValidationError('Vui lòng chọn lịch cho sự kiện.');
+      setValidationError('Chọn lịch cho sự kiện.');
       return;
     }
 
     if (!startInput || !endInput) {
-      setValidationError('Vui lòng chọn đầy đủ thời gian bắt đầu và kết thúc.');
+      setValidationError('Chọn cả thời gian bắt đầu và kết thúc.');
       return;
     }
 
@@ -358,7 +368,7 @@ export const EventModal: React.FC<EventModalProps> = ({
         recurrence = { frequency: recurrenceFreq, count: parsedCount };
       } else {
         if (!recurrenceEndDate) {
-          setValidationError('Vui lòng chọn ngày kết thúc cho chuỗi lặp lại.');
+          setValidationError('Chọn ngày kết thúc cho chuỗi lặp lại.');
           return;
         }
         recurrence = {
@@ -391,7 +401,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       }
       onClose();
     } catch (err) {
-      setValidationError(err instanceof Error ? err.message : 'Không thể lưu sự kiện.');
+      setValidationError(err instanceof Error ? err.message : 'Chưa lưu được sự kiện. Kiểm tra kết nối mạng rồi bấm lưu lại.');
     } finally {
       setSubmitting(false);
     }
@@ -405,30 +415,35 @@ export const EventModal: React.FC<EventModalProps> = ({
       await onDeleteEvent(event.id);
       onClose();
     } catch (err) {
-      setValidationError(err instanceof Error ? err.message : 'Không thể xóa sự kiện.');
+      setValidationError(err instanceof Error ? err.message : 'Chưa xóa được sự kiện. Kiểm tra kết nối mạng rồi thử lại.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="event-modal-title"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-lift sm:max-h-[90vh] sm:rounded-3xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between px-5 pb-2 pt-5 sm:px-6">
+          <div className="flex items-center gap-3">
             <span
-              className="h-3.5 w-3.5 rounded-full"
+              className="h-4 w-4 rounded-full ring-4 ring-frost"
               style={{ backgroundColor: color }}
             />
-            <h2 className="text-base font-bold text-slate-900">
-              {mode === 'create' ? 'Tạo sự kiện mới' : 'Chi tiết & Chỉnh sửa sự kiện'}
+            <h2 id="event-modal-title" className="font-display text-2xl font-bold text-ink-900">
+              {mode === 'create' ? 'Sự kiện mới' : 'Sửa sự kiện'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-700"
             aria-label="Đóng"
           >
             <X className="h-5 w-5" />
@@ -442,8 +457,8 @@ export const EventModal: React.FC<EventModalProps> = ({
           className="flex-1 space-y-4 overflow-y-auto px-6 py-5"
         >
           {isRecurringInstance && mode === 'edit' && (
-            <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
-              <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+            <div className="flex items-start gap-2 rounded-xl border border-line bg-frost px-3.5 py-2.5 text-xs text-ink-800">
+              <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" />
               <span>
                 Bạn đang chỉnh sửa <strong>chuỗi sự kiện lặp gốc</strong>. Mọi thay đổi sẽ áp dụng
                 cho toàn bộ các lần lặp của sự kiện này.
@@ -460,28 +475,28 @@ export const EventModal: React.FC<EventModalProps> = ({
 
           {/* Title */}
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Tiêu đề sự kiện *
+            <label className="mb-1 block text-sm font-semibold text-ink-700">
+              Tiêu đề
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ví dụ: Họp Sprint Planning..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+              placeholder="Ví dụ: Họp nhóm bài tập lớn"
+              className="w-full rounded-xl border border-line px-3 py-2 text-sm text-ink-900 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
             />
           </div>
 
           {/* Calendar & Category */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Lịch *
+              <label className="mb-1 block text-sm font-semibold text-ink-700">
+                Lịch
               </label>
               <select
                 value={calendarId}
                 onChange={(e) => handleCalendarChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
               >
                 {calendars.map((cal) => (
                   <option key={cal.id} value={cal.id}>
@@ -492,17 +507,17 @@ export const EventModal: React.FC<EventModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <label className="mb-1 block text-sm font-semibold text-ink-700">
                 Danh mục
               </label>
               <select
                 value={PRESET_CATEGORIES.includes(category) ? category : 'General'}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
               >
                 {PRESET_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {categoryLabel(cat)}
                   </option>
                 ))}
               </select>
@@ -510,40 +525,40 @@ export const EventModal: React.FC<EventModalProps> = ({
           </div>
 
           {/* All-day toggle & Date/Time */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="rounded-xl border border-line bg-frost p-3.5">
             <div className="mb-3 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                <Clock className="h-3.5 w-3.5 text-blue-600" />
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-ink-700">
+                <Clock className="h-3.5 w-3.5 text-ink-500" />
                 Thời gian
               </span>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-700">
                 <input
                   type="checkbox"
                   checked={isAllDay}
                   onChange={(e) => handleToggleAllDay(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-ink-300 text-ink-500 focus:ring-brand-300"
                 />
-                Sự kiện cả ngày
+                Cả ngày
               </label>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs text-slate-500">Bắt đầu *</label>
+                <label className="mb-1 block text-xs text-ink-500">Bắt đầu</label>
                 <input
                   type={isAllDay ? 'date' : 'datetime-local'}
                   value={startInput}
                   onChange={(e) => setStartInput(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-500">Kết thúc *</label>
+                <label className="mb-1 block text-xs text-ink-500">Kết thúc</label>
                 <input
                   type={isAllDay ? 'date' : 'datetime-local'}
                   value={endInput}
                   onChange={(e) => setEndInput(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </div>
             </div>
@@ -552,22 +567,22 @@ export const EventModal: React.FC<EventModalProps> = ({
           {/* Location & Color */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+              <label className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink-700">
+                <MapPin className="h-3.5 w-3.5 text-ink-400" />
                 Địa điểm
               </label>
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="Phòng họp, link Meet..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                placeholder="Phòng học, link Meet"
+                className="w-full rounded-xl border border-line px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Màu hiển thị
+              <label className="mb-1 block text-sm font-semibold text-ink-700">
+                Màu
               </label>
               <div className="flex flex-wrap items-center gap-2 py-1.5">
                 {PRESET_COLORS.map((hex) => (
@@ -576,7 +591,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                     type="button"
                     onClick={() => setColor(hex)}
                     className={`h-6 w-6 rounded-full border-2 transition ${
-                      color === hex ? 'scale-110 border-slate-900' : 'border-transparent'
+                      color === hex ? 'scale-110 border-ink-900' : 'border-transparent'
                     }`}
                     style={{ backgroundColor: hex }}
                     aria-label={`Chọn màu ${hex}`}
@@ -586,7 +601,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                   type="color"
                   value={color}
                   onChange={(e) => setColor(e.target.value)}
-                  className="h-6 w-8 cursor-pointer rounded border border-slate-200 bg-white p-0"
+                  className="h-6 w-8 cursor-pointer rounded border border-line bg-white p-0"
                 />
               </div>
             </div>
@@ -594,35 +609,35 @@ export const EventModal: React.FC<EventModalProps> = ({
 
           {/* Description */}
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Mô tả chi tiết
+            <label className="mb-1 block text-sm font-semibold text-ink-700">
+              Ghi chú
             </label>
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ghi chú nội dung cuộc họp, tài liệu chuẩn bị..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+              placeholder="Nội dung, tài liệu cần chuẩn bị"
+              className="w-full rounded-xl border border-line px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
             />
           </div>
 
           {/* Recurrence */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-              <Repeat className="h-3.5 w-3.5 text-blue-600" />
-              Lặp lại (Recurrence)
+          <div className="rounded-xl border border-line bg-frost p-3.5">
+            <label className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-700">
+              <Repeat className="h-3.5 w-3.5 text-ink-500" />
+              Lặp lại
             </label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <select
                 value={recurrenceFreq}
                 onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceOption)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                className="rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
               >
                 <option value="NONE">Không lặp lại</option>
-                <option value="DAILY">Hàng ngày (DAILY)</option>
-                <option value="WEEKLY">Hàng tuần (WEEKLY)</option>
-                <option value="MONTHLY">Hàng tháng (MONTHLY)</option>
-                <option value="YEARLY">Hàng năm (YEARLY)</option>
+                <option value="DAILY">Mỗi ngày</option>
+                <option value="WEEKLY">Mỗi tuần</option>
+                <option value="MONTHLY">Mỗi tháng</option>
+                <option value="YEARLY">Mỗi năm</option>
               </select>
 
               {recurrenceFreq !== 'NONE' && (
@@ -632,9 +647,9 @@ export const EventModal: React.FC<EventModalProps> = ({
                     onChange={(e) =>
                       setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                    className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   >
-                    <option value="count">Số lần</option>
+                    <option value="count">Sau số lần</option>
                     <option value="endDate">Đến ngày</option>
                   </select>
 
@@ -645,14 +660,14 @@ export const EventModal: React.FC<EventModalProps> = ({
                       max={100}
                       value={recurrenceCount}
                       onChange={(e) => setRecurrenceCount(e.target.value)}
-                      className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                      className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                     />
                   ) : (
                     <input
                       type="date"
                       value={recurrenceEndDate}
                       onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                      className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                      className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                     />
                   )}
                 </div>
@@ -661,10 +676,10 @@ export const EventModal: React.FC<EventModalProps> = ({
           </div>
 
           {/* Reminders */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-              <Bell className="h-3.5 w-3.5 text-blue-600" />
-              Nhắc lịch trước (phút)
+          <div className="rounded-xl border border-line bg-frost p-3.5">
+            <label className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-700">
+              <Bell className="h-3.5 w-3.5 text-ink-500" />
+              Nhắc trước
             </label>
             <div className="flex flex-wrap gap-2">
               {PRESET_REMINDERS.map((preset) => {
@@ -676,8 +691,8 @@ export const EventModal: React.FC<EventModalProps> = ({
                     onClick={() => togglePresetReminder(preset.minutes)}
                     className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                       active
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                        ? 'bg-ink-900 text-white shadow-sm'
+                        : 'border border-line bg-white text-ink-600 hover:bg-ink-100'
                     }`}
                   >
                     {preset.label}
@@ -693,13 +708,13 @@ export const EventModal: React.FC<EventModalProps> = ({
                 .map((m) => (
                   <span
                     key={m}
-                    className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800"
+                    className="inline-flex items-center gap-1 rounded-full bg-ink-100 px-2.5 py-0.5 text-xs font-medium text-ink-800"
                   >
                     {m} phút
                     <button
                       type="button"
                       onClick={() => togglePresetReminder(m)}
-                      className="hover:text-blue-950"
+                      className="hover:text-ink-900"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -712,13 +727,13 @@ export const EventModal: React.FC<EventModalProps> = ({
                   min={0}
                   value={customReminderInput}
                   onChange={(e) => setCustomReminderInput(e.target.value)}
-                  placeholder="Tùy chỉnh (phút)"
-                  className="w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                  placeholder="Số phút khác"
+                  className="w-36 rounded-xl border border-line bg-white px-2.5 py-1 text-xs text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
                 <button
                   type="button"
                   onClick={handleAddCustomReminder}
-                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  className="flex items-center gap-1 rounded-xl border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-700 hover:bg-ink-100"
                 >
                   <Plus className="h-3 w-3" />
                   Thêm
@@ -729,10 +744,10 @@ export const EventModal: React.FC<EventModalProps> = ({
 
           {/* Attendees section (Edit mode only) */}
           {mode === 'edit' && event && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="rounded-xl border border-line bg-frost p-3.5">
               <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  <Users className="h-3.5 w-3.5 text-blue-600" />
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-ink-700">
+                  <Users className="h-3.5 w-3.5 text-ink-500" />
                   Người tham dự ({attendees.length})
                 </span>
               </div>
@@ -748,14 +763,14 @@ export const EventModal: React.FC<EventModalProps> = ({
                   type="email"
                   value={newAttendeeEmail}
                   onChange={(e) => setNewAttendeeEmail(e.target.value)}
-                  placeholder="Nhập email người tham dự..."
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                  placeholder="Email người tham dự"
+                  className="flex-1 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
                 <button
                   type="button"
                   disabled={attendeeBusy}
                   onClick={() => void handleAddAttendee()}
-                  className="flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                  className="flex items-center gap-1 rounded-lg bg-ink-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink-900 disabled:opacity-50"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Mời
@@ -763,17 +778,17 @@ export const EventModal: React.FC<EventModalProps> = ({
               </div>
 
               {attendeesLoading ? (
-                <p className="text-xs text-slate-400">Đang tải danh sách người tham dự...</p>
+                <p className="text-xs text-ink-400">Đang tải người tham dự…</p>
               ) : attendees.length === 0 ? (
-                <p className="text-xs text-slate-400">Chưa có người tham dự nào.</p>
+                <p className="text-xs text-ink-400">Chưa mời ai. Nhập email rồi bấm Mời.</p>
               ) : (
                 <ul className="space-y-1.5">
                   {attendees.map((att) => (
                     <li
                       key={att.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white px-3 py-1.5 text-xs"
                     >
-                      <span className="truncate font-medium text-slate-700">{att.email}</span>
+                      <span className="truncate font-medium text-ink-700">{att.email}</span>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <select
                           value={att.status}
@@ -784,17 +799,17 @@ export const EventModal: React.FC<EventModalProps> = ({
                               e.target.value as AttendeeStatus
                             )
                           }
-                          className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                          className="rounded border border-line bg-frost px-2 py-0.5 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                         >
-                          <option value="PENDING">PENDING</option>
-                          <option value="ACCEPTED">ACCEPTED</option>
-                          <option value="DECLINED">DECLINED</option>
+                          <option value="PENDING">{ATTENDEE_STATUS_LABELS.PENDING}</option>
+                          <option value="ACCEPTED">{ATTENDEE_STATUS_LABELS.ACCEPTED}</option>
+                          <option value="DECLINED">{ATTENDEE_STATUS_LABELS.DECLINED}</option>
                         </select>
                         <button
                           type="button"
                           disabled={attendeeBusy}
                           onClick={() => void handleDeleteAttendee(att.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          className="rounded p-1 text-ink-400 hover:bg-red-50 hover:text-red-600"
                           title="Xóa người tham dự"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -818,7 +833,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmingDelete(false)}
-                  className="rounded-lg bg-white px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
+                  className="rounded-lg bg-white px-3 py-1.5 font-medium text-ink-600 hover:bg-ink-100"
                 >
                   Hủy
                 </button>
@@ -828,7 +843,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                   onClick={() => void handleConfirmDelete()}
                   className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                 >
-                  {submitting ? 'Đang xóa...' : 'Xác nhận xóa sự kiện'}
+                  {submitting ? 'Đang xóa…' : 'Xóa sự kiện'}
                 </button>
               </div>
             </div>
@@ -836,7 +851,7 @@ export const EventModal: React.FC<EventModalProps> = ({
         </form>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+        <div className="flex items-center justify-between border-t border-line bg-frost px-6 py-3.5">
           <div>
             {mode === 'edit' && !confirmingDelete && (
               <button
@@ -855,7 +870,7 @@ export const EventModal: React.FC<EventModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+              className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-medium text-ink-600 hover:bg-ink-100"
             >
               Hủy
             </button>
@@ -863,10 +878,10 @@ export const EventModal: React.FC<EventModalProps> = ({
               type="submit"
               form="event-modal-form"
               disabled={submitting}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-ink-700 disabled:opacity-50"
             >
               {submitting
-                ? 'Đang lưu...'
+                ? 'Đang lưu…'
                 : mode === 'create'
                   ? 'Tạo sự kiện'
                   : 'Lưu thay đổi'}

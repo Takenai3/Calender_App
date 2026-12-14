@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Info, X } from 'lucide-react';
+import { Info, Plus, X } from 'lucide-react';
 import { calendarApi } from '../api/calendarApi';
 import { CalendarView, SelectedDateRange } from '../components/calendar/CalendarView';
 import { EventModal } from '../components/calendar/EventModal';
+import { MiniMonth } from '../components/calendar/MiniMonth';
 import { SidebarCalendars } from '../components/calendar/SidebarCalendars';
+import { UpcomingEvents } from '../components/calendar/UpcomingEvents';
 import { Navbar } from '../components/layout/Navbar';
 import {
   Calendar,
@@ -47,6 +49,18 @@ export const CalendarPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [modalState, setModalState] = useState<EventModalState>(CLOSED_MODAL);
+  const [viewDate, setViewDate] = useState<Date>(() => new Date());
+  const [focusDate, setFocusDate] = useState<Date | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
 
   const fetchCalendarData = useCallback(async () => {
     try {
@@ -63,7 +77,7 @@ export const CalendarPage: React.FC = () => {
       setError(
         err instanceof Error
           ? err.message
-          : 'Không thể kết nối tới Backend API (http://localhost:4000)'
+          : 'Không kết nối được máy chủ. Kiểm tra mạng rồi bấm Thử lại.'
       );
     } finally {
       setLoading(false);
@@ -150,7 +164,7 @@ export const CalendarPage: React.FC = () => {
       setEvents(evtData);
       setNotifications(notifData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể xóa lịch.');
+      setError(err instanceof Error ? err.message : 'Chưa xóa được lịch. Kiểm tra kết nối mạng rồi thử lại.');
     }
   };
 
@@ -179,7 +193,7 @@ export const CalendarPage: React.FC = () => {
       setError(null);
       await handleUpdateEvent(eventId, payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể cập nhật thời gian sự kiện.');
+      setError(err instanceof Error ? err.message : 'Chưa đổi được giờ, sự kiện đã về chỗ cũ. Thử kéo lại.');
       throw err;
     }
   };
@@ -221,9 +235,36 @@ export const CalendarPage: React.FC = () => {
     });
   };
 
+  const sidebarContent = (
+    <div className="space-y-7">
+      <MiniMonth
+        viewDate={viewDate}
+        displayEvents={displayEvents}
+        onPickDate={(date) => {
+          setFocusDate(date);
+          setSidebarOpen(false);
+        }}
+      />
+      <SidebarCalendars
+        calendars={calendars}
+        onCreateCalendar={handleCreateCalendar}
+        onUpdateCalendar={handleUpdateCalendar}
+        onDeleteCalendar={handleDeleteCalendar}
+      />
+      <UpcomingEvents
+        displayEvents={displayEvents}
+        onSelectEvent={(evt, isRecurring) => {
+          setSidebarOpen(false);
+          openEditModal(evt, isRecurring);
+        }}
+      />
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-frost">
       <Navbar
+        onToggleSidebar={() => setSidebarOpen(true)}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         selectedCategory={selectedCategory}
@@ -236,14 +277,20 @@ export const CalendarPage: React.FC = () => {
         onCreateEvent={() => openCreateModal(null)}
       />
 
-      <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1600px] px-3 pb-24 pt-2 sm:px-6 lg:pb-6">
         {error && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            <span>{error}</span>
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-sm text-ink-700 shadow-lift"
+          >
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-brand-500" />
+              {error}
+            </span>
             <button
               type="button"
               onClick={() => void fetchCalendarData()}
-              className="shrink-0 rounded-lg bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+              className="shrink-0 rounded-lg bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink-700"
             >
               Thử lại
             </button>
@@ -251,15 +298,18 @@ export const CalendarPage: React.FC = () => {
         )}
 
         {notice && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          <div
+            role="status"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-sm text-ink-700 shadow-lift"
+          >
             <div className="flex items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-blue-600" />
+              <Info className="h-4 w-4 shrink-0 text-ink-400" />
               <span>{notice}</span>
             </div>
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="rounded p-1 text-blue-600 hover:bg-blue-100"
+              className="rounded-md p-1 text-ink-400 hover:bg-frost hover:text-ink-900"
               aria-label="Đóng thông báo"
             >
               <X className="h-4 w-4" />
@@ -268,21 +318,23 @@ export const CalendarPage: React.FC = () => {
         )}
 
         {loading ? (
-          <div className="flex h-96 items-center justify-center rounded-xl border border-slate-200 bg-white">
-            <p className="text-sm font-medium text-slate-500">
-              Đang tải dữ liệu lịch và sự kiện...
-            </p>
+          <div className="flex gap-6">
+            <div className="hidden w-72 shrink-0 space-y-3 lg:block">
+              <div className="h-64 animate-pulse rounded-2xl bg-white/70" />
+              <div className="h-32 animate-pulse rounded-2xl bg-white/70" />
+            </div>
+            <div className="flex h-[70vh] flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white shadow-lift">
+              <img src="/logo.png" alt="" className="h-20 w-20 animate-pulse object-contain" />
+              <p className="text-sm font-medium text-ink-400">Đang mở lịch của bạn…</p>
+            </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-6 lg:flex-row">
-            <SidebarCalendars
-              calendars={calendars}
-              events={filteredEvents}
-              onCreateCalendar={handleCreateCalendar}
-              onUpdateCalendar={handleUpdateCalendar}
-              onDeleteCalendar={handleDeleteCalendar}
-              onSelectEvent={(evt) => openEditModal(evt, false)}
-            />
+          <div className="flex gap-6">
+            <aside className="hidden w-72 shrink-0 lg:block">
+              <div className="sticky top-[4.75rem] max-h-[calc(100vh-5.5rem)] overflow-y-auto pb-4 pr-1">
+                {sidebarContent}
+              </div>
+            </aside>
 
             <CalendarView
               displayEvents={displayEvents}
@@ -290,10 +342,57 @@ export const CalendarPage: React.FC = () => {
               onEventClick={(evt, isRecurring) => openEditModal(evt, isRecurring)}
               onEventTimeChange={handleEventTimeChange}
               onRecurringDragNotice={(msg) => setNotice(msg)}
+              focusDate={focusDate}
+              onViewDateChange={setViewDate}
+            />
+          </div>
+        )}
+
+        {!loading && (
+          <div className="mt-6 lg:hidden">
+            <UpcomingEvents
+              displayEvents={displayEvents}
+              onSelectEvent={(evt, isRecurring) => openEditModal(evt, isRecurring)}
             />
           </div>
         )}
       </main>
+
+      {/* Phone: side panel as a drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Lịch">
+          <button
+            type="button"
+            className="absolute inset-0 bg-ink-900/40"
+            aria-label="Đóng"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <div className="absolute inset-y-0 left-0 w-[86%] max-w-sm overflow-y-auto bg-frost p-4 shadow-lift">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="font-display text-xl font-bold text-ink-900">Lịch</span>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="rounded-lg p-2 text-ink-500 hover:bg-white"
+                aria-label="Đóng"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+
+      {/* Phone: floating create button */}
+      <button
+        type="button"
+        onClick={() => openCreateModal(null)}
+        className="fixed bottom-5 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-ink-900 text-white shadow-lift transition hover:bg-ink-700 sm:hidden"
+        aria-label="Tạo sự kiện"
+      >
+        <Plus className="h-6 w-6" />
+      </button>
 
       <EventModal
         isOpen={modalState.isOpen}
