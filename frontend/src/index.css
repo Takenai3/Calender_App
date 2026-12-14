@@ -2,50 +2,286 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Custom styling for FullCalendar to blend with Tailwind UI */
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-frost font-sans text-ink-900;
+  }
+
+  :focus-visible {
+    outline: 2px solid theme('colors.brand.400');
+    outline-offset: 2px;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* FullCalendar, restyled to match the app. The default toolbar is    */
+/* hidden; CalendarView renders its own.                              */
+/* ------------------------------------------------------------------ */
 .fc {
   font-family: inherit;
+  --fc-border-color: theme('colors.line');
+  --fc-page-bg-color: #ffffff;
+  --fc-neutral-bg-color: theme('colors.frost');
+  --fc-today-bg-color: #fdf6f7;
+  --fc-now-indicator-color: theme('colors.brand.500');
+  --fc-highlight-color: rgba(203, 62, 76, 0.08);
+  --fc-event-border-color: transparent;
 }
 
-.fc .fc-toolbar-title {
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: #1e293b;
+.fc .fc-scrollgrid {
+  border-radius: 0.75rem;
+  overflow: hidden;
 }
 
-.fc .fc-button-primary {
-  background-color: #ffffff;
-  border-color: #cbd5e1;
-  color: #334155;
-  font-weight: 500;
-  text-transform: capitalize;
-  padding: 0.375rem 0.75rem;
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+.fc .fc-col-header-cell {
+  background: #ffffff;
 }
 
-.fc .fc-button-primary:hover {
-  background-color: #f8fafc;
-  border-color: #94a3b8;
-  color: #0f172a;
+.fc .fc-col-header-cell-cushion {
+  padding: 0.6rem 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: theme('colors.ink.400');
+  text-decoration: none;
 }
 
-.fc .fc-button-primary:not(:disabled).fc-button-active,
-.fc .fc-button-primary:not(:disabled):active {
-  background-color: #2563eb;
-  border-color: #2563eb;
+.fc .fc-daygrid-day-top {
+  flex-direction: row;
+  padding: 0.35rem 0.4rem 0;
+}
+
+.fc .fc-daygrid-day-number {
+  display: inline-flex;
+  height: 1.75rem;
+  min-width: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: theme('colors.ink.700');
+  text-decoration: none;
+}
+
+.fc .fc-day-other .fc-daygrid-day-number {
+  color: theme('colors.ink.300');
+}
+
+.fc .fc-day-today .fc-daygrid-day-number {
+  background: theme('colors.brand.600');
   color: #ffffff;
 }
 
 .fc .fc-daygrid-day.fc-day-today,
 .fc .fc-timegrid-col.fc-day-today {
-  background-color: #eff6ff !important;
+  background: var(--fc-today-bg-color);
 }
 
-.fc-event {
-  cursor: pointer;
-  border-radius: 0.375rem;
-  padding: 1px 4px;
-  font-size: 0.8rem;
+.fc .fc-daygrid-event-harness {
+  margin: 1px 4px;
+}
+
+.fc .fc-daygrid-more-link {
+  margin-left: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: theme('colors.ink.500');
+}
+
+.fc .fc-timegrid-slot {
+  height: 2.6rem;
+}
+
+.fc .fc-timegrid-slot-label-cushion,
+.fc .fc-timegrid-axis-cushion {
+  font-size: 0.7rem;
   font-weight: 500;
+  color: theme('colors.ink.400');
+}
+
+.fc .fc-timegrid-event {
+  border-radius: 0.5rem;
+  box-shadow: none;
+}
+
+.fc .fc-event,
+.fc .fc-h-event,
+.fc .fc-v-event,
+.fc .fc-daygrid-event {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.fc .fc-v-event .fc-event-main,
+.fc .fc-h-event .fc-event-main {
+  padding: 0;
+}
+
+/* FullCalendar sets the event colour inline; our chips draw their own colour. */
+.fc .fc-timegrid-event.fc-v-event,
+.fc .fc-daygrid-event.fc-h-event {
+  border-width: 0 !important;
+  background-color: transparent !important;
+}
+
+/* FullCalendar draws a ring around stacked/overlapping blocks; with side-by-side
+   layout (slotEventOverlap=false) it only shows up as a faint grey outline. */
+.fc .fc-timegrid-event-harness-inset .fc-timegrid-event {
+  box-shadow: none;
+}
+
+.fc .fc-timegrid-event-harness {
+  margin-right: 2px;
+}
+
+.fc .fc-event:focus-visible {
+  outline: 2px solid theme('colors.brand.400');
+}
+
+.fc .fc-popover {
+  border-radius: 0.75rem;
+  border-color: theme('colors.line');
+  box-shadow: theme('boxShadow.lift');
+  overflow: hidden;
+}
+
+.fc .fc-popover-header {
+  background: theme('colors.frost');
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.fc-theme-standard td,
+.fc-theme-standard th {
+  border-color: var(--fc-border-color);
+}
+
+/* Event chip used by CalendarView's eventContent */
+.lv-chip {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 0.35rem;
+  border-left: 3px solid var(--lv-color);
+  border-radius: 2px 0.4rem 0.4rem 2px;
+  padding: 0.14rem 0.4rem;
+  font-size: 0.74rem;
+  line-height: 1.2;
+  color: theme('colors.ink.900');
+  background: color-mix(in srgb, var(--lv-color) 14%, white);
+}
+
+/* All-day events: a stronger tint instead of a solid fill, so the title stays
+   readable on every swatch (white on green or gold fails WCAG contrast). */
+.lv-chip-allday {
+  background: color-mix(in srgb, var(--lv-color) 30%, white);
+  border-left: 0;
+  border-radius: 0.4rem;
+  font-weight: 600;
+}
+
+.lv-chip-time {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: theme('colors.ink.600');
+}
+
+.lv-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.lv-block {
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: theme('colors.ink.900');
+  background: color-mix(in srgb, var(--lv-color) 18%, white);
+  border-left: 3px solid var(--lv-color);
+}
+
+.lv-block-time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: theme('colors.ink.600');
+}
+
+.lv-block-title {
+  font-weight: 600;
+}
+
+/* Compact month cells on phones: show dots + title only */
+@media (max-width: 639px) {
+  .fc .fc-col-header-cell-cushion {
+    font-size: 0.68rem;
+  }
+
+  .fc .fc-daygrid-day-number {
+    height: 1.5rem;
+    min-width: 1.5rem;
+    font-size: 0.72rem;
+  }
+
+  .fc .fc-daygrid-event-harness {
+    margin: 1px 2px;
+  }
+
+  /* On phones a month cell is ~50px wide, so each event becomes a colour dot. */
+  .fc-dayGridMonth-view .lv-chip {
+    width: 0.45rem;
+    height: 0.45rem;
+    padding: 0;
+    margin: 0.1rem auto 0 0.3rem;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--lv-color);
+  }
+
+  .fc-dayGridMonth-view .lv-chip > * {
+    display: none;
+  }
+
+  .fc-dayGridMonth-view .fc-daygrid-day-events {
+    display: flex;
+    flex-wrap: wrap;
+    min-height: 0.8rem;
+  }
+
+  .fc-dayGridMonth-view .fc-daygrid-event-harness {
+    margin: 0;
+  }
+
+  .fc .fc-daygrid-more-link {
+    margin-left: 4px;
+    font-size: 0.62rem;
+  }
 }

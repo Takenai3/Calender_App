@@ -63,10 +63,10 @@ export const SettingsPage: React.FC = () => {
     try {
       const updated = await authApi.linkDiscordUserId(trimmed);
       updateUser(updated);
-      setFormSuccess('Đã lưu liên kết Discord User ID thành công.');
+      setFormSuccess('Đã liên kết Discord. Gửi tin nhắn thử để kiểm tra.');
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Không thể liên kết Discord User ID.'
+        err instanceof Error ? err.message : 'Chưa liên kết được Discord. Kiểm tra lại User ID rồi thử lại.'
       );
     } finally {
       setSaveLoading(false);
@@ -84,10 +84,10 @@ export const SettingsPage: React.FC = () => {
       const updated = await authApi.unlinkDiscord();
       updateUser(updated);
       setDiscordUserIdInput('');
-      setFormSuccess('Đã hủy liên kết tài khoản Discord.');
+      setFormSuccess('Đã hủy liên kết Discord. Bạn sẽ không nhận nhắc lịch qua tin nhắn nữa.');
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Không thể hủy liên kết Discord.'
+        err instanceof Error ? err.message : 'Chưa hủy liên kết được. Thử lại sau giây lát.'
       );
     } finally {
       setUnlinkLoading(false);
@@ -101,10 +101,10 @@ export const SettingsPage: React.FC = () => {
     setTestLoading(true);
     try {
       const res = await authApi.sendTestDiscordDm();
-      setTestSuccess(res.message || 'Đã gửi tin nhắn DM thử nghiệm tới Discord!');
+      setTestSuccess(res.message || 'Đã gửi tin nhắn thử. Mở Discord để xem.');
     } catch (err) {
       setTestError(
-        err instanceof Error ? err.message : 'Không thể gửi DM thử nghiệm tới Discord.'
+        err instanceof Error ? err.message : 'Chưa gửi được tin nhắn thử. Kiểm tra User ID và bật nhận tin nhắn riêng trong Discord.'
       );
     } finally {
       setTestLoading(false);
@@ -112,57 +112,55 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen bg-frost">
+      <header className="sticky top-0 z-30 bg-frost/90 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               to="/"
-              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+              className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-ink-700 shadow-sm transition hover:text-ink-900"
             >
               <ArrowLeft className="h-4 w-4" />
               Quay lại lịch
             </Link>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">
-              Cài đặt tài khoản
-            </h1>
+            <h1 className="font-display text-2xl font-bold text-ink-900">Cài đặt</h1>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-3xl space-y-5 px-4 pb-10 pt-4 sm:px-6">
         {/* Account Info Card */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 px-6 py-4">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <User className="h-5 w-5 text-blue-600" />
+        <section className="overflow-hidden rounded-3xl bg-white shadow-lift">
+          <div className="px-6 pb-1 pt-5">
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold text-ink-900">
+              <User className="h-5 w-5 text-ink-500" />
               Thông tin tài khoản
             </h2>
           </div>
 
           <div className="grid grid-cols-1 gap-4 px-6 py-5 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="text-xs font-semibold text-ink-400">
                 Tên hiển thị
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{user.displayName}</p>
+              <p className="mt-1 text-sm font-semibold text-ink-900">{user.displayName}</p>
             </div>
 
             <div>
-              <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="flex items-center gap-1 text-xs font-semibold text-ink-400">
                 <Mail className="h-3.5 w-3.5" />
                 Email
               </p>
-              <p className="mt-1 text-sm font-medium text-slate-800">{user.email}</p>
+              <p className="mt-1 text-sm font-medium text-ink-800">{user.email}</p>
             </div>
 
             <div className="sm:col-span-2">
-              <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="flex items-center gap-1 text-xs font-semibold text-ink-400">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Phương thức đăng nhập
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                <span className="inline-flex items-center rounded-full bg-frost px-3 py-1 text-xs font-semibold text-ink-700">
                   {loginMethodLabel}
                 </span>
               </div>
@@ -171,11 +169,11 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Discord Bot DM Card */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-6 py-4">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <Bell className="h-5 w-5 text-blue-600" />
-              Nhắc lịch qua Discord Bot DM
+        <section className="overflow-hidden rounded-3xl bg-white shadow-lift">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-6 pb-1 pt-5">
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold text-ink-900">
+              <Bell className="h-5 w-5 text-ink-500" />
+              Nhắc lịch qua Discord
             </h2>
 
             {isLinked ? (
@@ -184,7 +182,7 @@ export const SettingsPage: React.FC = () => {
                 Đã liên kết ({user.discordUserId})
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+              <span className="inline-flex items-center rounded-full bg-ink-100 px-3 py-1 text-xs font-semibold text-ink-600">
                 Chưa liên kết
               </span>
             )}
@@ -192,8 +190,8 @@ export const SettingsPage: React.FC = () => {
 
           <div className="space-y-5 px-6 py-5">
             {serverInviteUrl && (
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
-                <p className="text-xs leading-relaxed text-indigo-900">
+              <div className="rounded-2xl bg-frost p-4">
+                <p className="text-sm leading-relaxed text-ink-700">
                   Để Discord cho phép Bot gửi tin nhắn riêng (DM), bạn cần ở chung ít nhất 1
                   server với Bot và bật quyền nhận <strong>Direct Messages</strong> từ thành viên
                   trong server đó.
@@ -205,7 +203,7 @@ export const SettingsPage: React.FC = () => {
                   className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#4752C4]"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  Tham gia Server Discord chung
+                  Vào máy chủ Discord có bot
                 </a>
               </div>
             )}
@@ -228,9 +226,9 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <label
                   htmlFor="discord-user-id"
-                  className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                  className="mb-1 block text-sm font-semibold text-ink-700"
                 >
-                  Discord User ID (17–20 chữ số)
+                  Discord User ID
                 </label>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
@@ -239,18 +237,18 @@ export const SettingsPage: React.FC = () => {
                     value={discordUserIdInput}
                     onChange={(e) => setDiscordUserIdInput(e.target.value)}
                     placeholder="Ví dụ: 987654321098765432"
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    className="flex-1 rounded-xl border border-line bg-frost px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400 focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100"
                   />
                   <button
                     type="submit"
                     disabled={saveLoading}
-                    className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-ink-700 disabled:opacity-50"
                   >
                     <Link2 className="h-4 w-4" />
-                    {saveLoading ? 'Đang lưu...' : isLinked ? 'Cập nhật ID' : 'Liên kết Discord'}
+                    {saveLoading ? 'Đang lưu…' : isLinked ? 'Cập nhật ID' : 'Liên kết'}
                   </button>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-500">
+                <p className="mt-1.5 text-xs text-ink-500">
                   Cách lấy: Mở Discord &rarr; <strong>User Settings</strong> &rarr;{' '}
                   <strong>Advanced</strong> &rarr; bật <strong>Developer Mode</strong> &rarr; chuột
                   phải vào tên của bạn &rarr; <strong>Copy User ID</strong>.
@@ -259,7 +257,7 @@ export const SettingsPage: React.FC = () => {
             </form>
 
             {/* Test DM & Unlink Actions */}
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-line pt-4">
               {testError && (
                 <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -279,10 +277,11 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   disabled={!isLinked || testLoading}
                   onClick={() => void handleSendTestDm()}
-                  className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                  aria-describedby={isLinked ? undefined : 'test-dm-hint'}
+                  className="flex items-center gap-1.5 rounded-lg border border-line bg-frost px-4 py-2 text-sm font-semibold text-ink-700 transition hover:bg-ink-100 disabled:cursor-not-allowed disabled:border-line disabled:bg-ink-100 disabled:text-ink-400"
                 >
                   <Send className="h-4 w-4" />
-                  {testLoading ? 'Đang gửi...' : 'Gửi DM thử nghiệm'}
+                  {testLoading ? 'Đang gửi…' : 'Gửi tin nhắn thử'}
                 </button>
 
                 {isLinked && (
@@ -290,17 +289,23 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     disabled={!user.hasPassword || unlinkLoading}
                     onClick={() => void handleUnlinkDiscord()}
-                    className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                    className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-line disabled:bg-ink-100 disabled:text-ink-400"
                   >
                     <Unlink className="h-4 w-4" />
-                    {unlinkLoading ? 'Đang hủy...' : 'Hủy liên kết Discord'}
+                    {unlinkLoading ? 'Đang hủy…' : 'Hủy liên kết'}
                   </button>
+                )}
+
+                {!isLinked && (
+                  <p id="test-dm-hint" className="text-xs text-ink-500">
+                    Liên kết Discord User ID ở trên để gửi tin nhắn thử.
+                  </p>
                 )}
               </div>
 
               {isLinked && !user.hasPassword && (
                 <p className="text-xs text-amber-700">
-                  Tài khoản tạo bằng Discord chưa có mật khẩu nên không thể hủy liên kết.
+                  Tài khoản này đăng nhập bằng Discord và chưa có mật khẩu, nên cần giữ liên kết Discord.
                 </p>
               )}
             </div>

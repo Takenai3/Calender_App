@@ -38,12 +38,11 @@ export const AuthCallbackPage: React.FC = () => {
   }, [loginWithToken, navigate]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="rounded-xl border border-slate-200 bg-white px-6 py-5 text-center shadow-sm">
-        <p className="text-sm font-medium text-slate-600">
-          Đang hoàn tất đăng nhập qua Discord...
-        </p>
-      </div>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-frost px-4">
+      <img src="/logo.png" alt="" className="h-20 w-20 animate-pulse object-contain" />
+      <p className="text-sm font-medium text-ink-500" role="status">
+        Đang hoàn tất đăng nhập bằng Discord…
+      </p>
     </div>
   );
 };
