@@ -1,5 +1,7 @@
-import { generateId, readDb, writeDb } from '../data/storage';
-import { ServiceError } from '../types/errors';
+import crypto from 'crypto';
+import { Event as PrismaEvent, Prisma } from '@prisma/client';
+import { prisma } from '../db/prisma';
+import { AppError } from '../middlewares/errorHandler';
 import {
   CreateEventInput,
   Event,
@@ -23,6 +25,54 @@ const VALID_FREQUENCIES: ReadonlySet<RecurrenceFrequency> = new Set([
   'YEARLY'
 ]);
 
+function createPrefixedId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function parseRecurrenceJson(value: Prisma.JsonValue | null): RecurrenceRule | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const freq = record.frequency;
+  if (typeof freq !== 'string' || !VALID_FREQUENCIES.has(freq as RecurrenceFrequency)) {
+    return null;
+  }
+
+  const rule: RecurrenceRule = {
+    frequency: freq as RecurrenceFrequency
+  };
+
+  if (typeof record.count === 'number' && Number.isInteger(record.count)) {
+    rule.count = record.count;
+  }
+
+  if (typeof record.endDate === 'string' && record.endDate.trim() !== '') {
+    rule.endDate = record.endDate;
+  }
+
+  return rule;
+}
+
+export function mapEvent(row: PrismaEvent): Event {
+  return {
+    id: row.id,
+    calendarId: row.calendarId,
+    title: row.title,
+    description: row.description,
+    startTime: row.startTime,
+    endTime: row.endTime,
+    isAllDay: row.isAllDay,
+    location: row.location,
+    color: row.color,
+    category: row.category,
+    recurrence: parseRecurrenceJson(row.recurrence),
+    reminderMinutes: [...row.reminderMinutes],
+    updatedAt: row.updatedAt.toISOString()
+  };
+}
+
 function assertValidCalendarDateParts(year: number, month: number, day: number): void {
   const utcDate = new Date(Date.UTC(year, month - 1, day));
   if (
@@ -30,13 +80,13 @@ function assertValidCalendarDateParts(year: number, month: number, day: number):
     utcDate.getUTCMonth() !== month - 1 ||
     utcDate.getUTCDate() !== day
   ) {
-    throw new ServiceError('Ngày không tồn tại trong lịch', 400);
+    throw new AppError(400, 'Ngày không tồn tại trong lịch');
   }
 }
 
 export function normalizeEventTime(value: string, isAllDay: boolean): string {
   if (typeof value !== 'string' || value.trim() === '') {
-    throw new ServiceError('Thời gian sự kiện không được để trống', 400);
+    throw new AppError(400, 'Thời gian sự kiện không được để trống');
   }
 
   const trimmed = value.trim();
@@ -44,10 +94,11 @@ export function normalizeEventTime(value: string, isAllDay: boolean): string {
   if (isAllDay) {
     const exactMatch = DATE_ONLY_REGEX.exec(trimmed);
     if (exactMatch) {
-      const year = Number(exactMatch[1]);
-      const month = Number(exactMatch[2]);
-      const day = Number(exactMatch[3]);
-      assertValidCalendarDateParts(year, month, day);
+      assertValidCalendarDateParts(
+        Number(exactMatch[1]),
+        Number(exactMatch[2]),
+        Number(exactMatch[3])
+      );
       return trimmed;
     }
 
@@ -62,7 +113,10 @@ export function normalizeEventTime(value: string, isAllDay: boolean): string {
 
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) {
-      throw new ServiceError('Định dạng ngày cho sự kiện cả ngày không hợp lệ (YYYY-MM-DD)', 400);
+      throw new AppError(
+        400,
+        'Định dạng ngày cho sự kiện cả ngày không hợp lệ (YYYY-MM-DD)'
+      );
     }
 
     return parsed.toISOString().slice(0, 10);
@@ -79,7 +133,7 @@ export function normalizeEventTime(value: string, isAllDay: boolean): string {
 
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
-    throw new ServiceError('Định dạng thời gian ISO 8601 không hợp lệ', 400);
+    throw new AppError(400, 'Định dạng thời gian ISO 8601 không hợp lệ');
   }
 
   return parsed.toISOString();
@@ -95,23 +149,25 @@ export function validateTimeRange(
 
   if (isAllDay) {
     if (normalizedEnd < normalizedStart) {
-      throw new ServiceError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu', 400);
+      throw new AppError(400, 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu');
     }
     return;
   }
 
   if (new Date(normalizedEnd).getTime() < new Date(normalizedStart).getTime()) {
-    throw new ServiceError('Thời gian kết thúc phải lớn hơn hoặc bằng thời gian bắt đầu', 400);
+    throw new AppError(400, 'Thời gian kết thúc phải lớn hơn hoặc bằng thời gian bắt đầu');
   }
 }
 
-function normalizeRecurrence(recurrence: RecurrenceRule | null | undefined): RecurrenceRule | null {
+function normalizeRecurrence(
+  recurrence: RecurrenceRule | null | undefined
+): RecurrenceRule | null {
   if (recurrence === null || recurrence === undefined) {
     return null;
   }
 
   if (!VALID_FREQUENCIES.has(recurrence.frequency)) {
-    throw new ServiceError('Tần suất lặp lại không hợp lệ', 400);
+    throw new AppError(400, 'Tần suất lặp lại không hợp lệ');
   }
 
   const normalized: RecurrenceRule = {
@@ -120,7 +176,7 @@ function normalizeRecurrence(recurrence: RecurrenceRule | null | undefined): Rec
 
   if (recurrence.count !== undefined) {
     if (!Number.isInteger(recurrence.count) || recurrence.count < 1) {
-      throw new ServiceError('Số lần lặp lại phải là số nguyên dương', 400);
+      throw new AppError(400, 'Số lần lặp lại phải là số nguyên dương');
     }
     normalized.count = recurrence.count;
   }
@@ -132,6 +188,24 @@ function normalizeRecurrence(recurrence: RecurrenceRule | null | undefined): Rec
   return normalized;
 }
 
+function toPrismaRecurrence(
+  recurrence: RecurrenceRule | null
+): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  if (!recurrence) {
+    return Prisma.JsonNull;
+  }
+  const jsonObj: Prisma.JsonObject = {
+    frequency: recurrence.frequency
+  };
+  if (recurrence.count !== undefined) {
+    jsonObj.count = recurrence.count;
+  }
+  if (recurrence.endDate !== undefined) {
+    jsonObj.endDate = recurrence.endDate;
+  }
+  return jsonObj;
+}
+
 function normalizeReminderMinutes(reminderMinutes: number[] | undefined): number[] {
   if (!Array.isArray(reminderMinutes)) {
     return [];
@@ -140,7 +214,7 @@ function normalizeReminderMinutes(reminderMinutes: number[] | undefined): number
   const unique = new Set<number>();
   for (const minutes of reminderMinutes) {
     if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) {
-      throw new ServiceError('Giá trị thời gian nhắc lịch không hợp lệ', 400);
+      throw new AppError(400, 'Giá trị thời gian nhắc lịch không hợp lệ');
     }
     unique.add(Math.round(minutes));
   }
@@ -148,63 +222,79 @@ function normalizeReminderMinutes(reminderMinutes: number[] | undefined): number
   return Array.from(unique).sort((a, b) => a - b);
 }
 
-export function getAllEvents(filters?: EventFilterParams): Event[] {
-  const db = readDb();
-  let result = db.events;
+export async function getAllEvents(
+  userId: string,
+  filters?: EventFilterParams
+): Promise<Event[]> {
+  const where: Prisma.EventWhereInput = { userId };
 
   if (filters?.calendarId && filters.calendarId.trim() !== '') {
-    const calId = filters.calendarId.trim();
-    result = result.filter((event) => event.calendarId === calId);
+    where.calendarId = filters.calendarId.trim();
   }
 
   if (filters?.category && filters.category.trim() !== '') {
-    const cat = filters.category.trim().toLowerCase();
-    if (cat !== 'all') {
-      result = result.filter((event) => event.category.toLowerCase() === cat);
+    const trimmedCategory = filters.category.trim();
+    if (trimmedCategory.toLowerCase() !== 'all') {
+      where.category = {
+        equals: trimmedCategory,
+        mode: 'insensitive'
+      };
     }
   }
 
   if (filters?.search && filters.search.trim() !== '') {
-    const keyword = filters.search.trim().toLowerCase();
-    result = result.filter(
-      (event) =>
-        event.title.toLowerCase().includes(keyword) ||
-        event.description.toLowerCase().includes(keyword) ||
-        event.location.toLowerCase().includes(keyword)
-    );
+    const keyword = filters.search.trim();
+    where.OR = [
+      { title: { contains: keyword, mode: 'insensitive' } },
+      { description: { contains: keyword, mode: 'insensitive' } },
+      { location: { contains: keyword, mode: 'insensitive' } }
+    ];
   }
 
-  return result;
+  const rows = await prisma.event.findMany({
+    where,
+    orderBy: { startTime: 'asc' }
+  });
+  return rows.map(mapEvent);
 }
 
-export function getEventById(id: string): Event | undefined {
-  const db = readDb();
-  return db.events.find((event) => event.id === id);
+export async function getEventById(
+  id: string,
+  userId: string
+): Promise<Event | undefined> {
+  const row = await prisma.event.findFirst({
+    where: { id, userId }
+  });
+  return row ? mapEvent(row) : undefined;
 }
 
-export function createEvent(input: CreateEventInput): Event {
+export async function createEvent(
+  input: CreateEventInput,
+  userId: string
+): Promise<Event> {
   if (typeof input.title !== 'string' || input.title.trim() === '') {
-    throw new ServiceError('Tiêu đề sự kiện không được để trống', 400);
+    throw new AppError(400, 'Tiêu đề sự kiện không được để trống');
   }
 
   if (typeof input.calendarId !== 'string' || input.calendarId.trim() === '') {
-    throw new ServiceError('calendarId không được để trống', 400);
+    throw new AppError(400, 'calendarId không được để trống');
   }
 
   if (typeof input.startTime !== 'string' || input.startTime.trim() === '') {
-    throw new ServiceError('Thời gian bắt đầu không được để trống', 400);
+    throw new AppError(400, 'Thời gian bắt đầu không được để trống');
   }
 
   if (typeof input.endTime !== 'string' || input.endTime.trim() === '') {
-    throw new ServiceError('Thời gian kết thúc không được để trống', 400);
+    throw new AppError(400, 'Thời gian kết thúc không được để trống');
   }
 
-  const db = readDb();
   const calendarId = input.calendarId.trim();
-  const targetCalendar = db.calendars.find((cal) => cal.id === calendarId);
+  const targetCalendar = await prisma.calendar.findFirst({
+    where: { id: calendarId, userId }
+  });
 
   if (!targetCalendar) {
-    throw new ServiceError(`Lịch với id "${calendarId}" không tồn tại`, 400);
+    throw new AppError(400, `Lịch với id "${calendarId}" không tồn tại`);
   }
 
   const isAllDay = Boolean(input.isAllDay);
@@ -212,48 +302,52 @@ export function createEvent(input: CreateEventInput): Event {
   const endTime = normalizeEventTime(input.endTime, isAllDay);
   validateTimeRange(startTime, endTime, isAllDay);
 
-  const newEvent: Event = {
-    id: generateId('evt'),
-    calendarId,
-    title: input.title.trim(),
-    description: typeof input.description === 'string' ? input.description.trim() : '',
-    startTime,
-    endTime,
-    isAllDay,
-    location: typeof input.location === 'string' ? input.location.trim() : '',
-    color:
-      typeof input.color === 'string' && input.color.trim() !== ''
-        ? input.color.trim()
-        : targetCalendar.color,
-    category:
-      typeof input.category === 'string' && input.category.trim() !== ''
-        ? input.category.trim()
-        : 'General',
-    recurrence: normalizeRecurrence(input.recurrence),
-    reminderMinutes: normalizeReminderMinutes(input.reminderMinutes),
-    updatedAt: new Date().toISOString()
-  };
+  const normalizedRecurrence = normalizeRecurrence(input.recurrence);
 
-  db.events.push(newEvent);
-  writeDb(db);
+  const created = await prisma.event.create({
+    data: {
+      id: createPrefixedId('evt'),
+      userId,
+      calendarId,
+      title: input.title.trim(),
+      description: typeof input.description === 'string' ? input.description.trim() : '',
+      startTime,
+      endTime,
+      isAllDay,
+      location: typeof input.location === 'string' ? input.location.trim() : '',
+      color:
+        typeof input.color === 'string' && input.color.trim() !== ''
+          ? input.color.trim()
+          : targetCalendar.color,
+      category:
+        typeof input.category === 'string' && input.category.trim() !== ''
+          ? input.category.trim()
+          : 'General',
+      recurrence: toPrismaRecurrence(normalizedRecurrence),
+      reminderMinutes: normalizeReminderMinutes(input.reminderMinutes)
+    }
+  });
 
-  return newEvent;
+  return mapEvent(created);
 }
 
-export function updateEvent(id: string, input: UpdateEventInput): Event | null {
-  const db = readDb();
-  const index = db.events.findIndex((event) => event.id === id);
+export async function updateEvent(
+  id: string,
+  input: UpdateEventInput,
+  userId: string
+): Promise<Event | null> {
+  const existing = await prisma.event.findFirst({
+    where: { id, userId }
+  });
 
-  if (index === -1) {
+  if (!existing) {
     return null;
   }
-
-  const existing = db.events[index];
 
   let title = existing.title;
   if (input.title !== undefined) {
     if (typeof input.title !== 'string' || input.title.trim() === '') {
-      throw new ServiceError('Tiêu đề sự kiện không được để trống', 400);
+      throw new AppError(400, 'Tiêu đề sự kiện không được để trống');
     }
     title = input.title.trim();
   }
@@ -261,12 +355,14 @@ export function updateEvent(id: string, input: UpdateEventInput): Event | null {
   let calendarId = existing.calendarId;
   if (input.calendarId !== undefined) {
     if (typeof input.calendarId !== 'string' || input.calendarId.trim() === '') {
-      throw new ServiceError('calendarId không được để trống', 400);
+      throw new AppError(400, 'calendarId không được để trống');
     }
     const nextCalendarId = input.calendarId.trim();
-    const calendarExists = db.calendars.some((cal) => cal.id === nextCalendarId);
-    if (!calendarExists) {
-      throw new ServiceError(`Lịch với id "${nextCalendarId}" không tồn tại`, 400);
+    const targetCalendar = await prisma.calendar.findFirst({
+      where: { id: nextCalendarId, userId }
+    });
+    if (!targetCalendar) {
+      throw new AppError(400, `Lịch với id "${nextCalendarId}" không tồn tại`);
     }
     calendarId = nextCalendarId;
   }
@@ -279,53 +375,52 @@ export function updateEvent(id: string, input: UpdateEventInput): Event | null {
   const endTime = normalizeEventTime(rawEndTime, isAllDay);
   validateTimeRange(startTime, endTime, isAllDay);
 
-  const updatedEvent: Event = {
-    ...existing,
-    calendarId,
-    title,
-    description:
-      input.description !== undefined ? input.description.trim() : existing.description,
-    startTime,
-    endTime,
-    isAllDay,
-    location: input.location !== undefined ? input.location.trim() : existing.location,
-    color:
-      input.color !== undefined && input.color.trim() !== ''
-        ? input.color.trim()
-        : existing.color,
-    category:
-      input.category !== undefined && input.category.trim() !== ''
-        ? input.category.trim()
-        : existing.category,
-    recurrence:
-      input.recurrence !== undefined
-        ? normalizeRecurrence(input.recurrence)
-        : existing.recurrence,
-    reminderMinutes:
-      input.reminderMinutes !== undefined
-        ? normalizeReminderMinutes(input.reminderMinutes)
-        : existing.reminderMinutes,
-    updatedAt: new Date().toISOString()
-  };
+  const nextRecurrence =
+    input.recurrence !== undefined
+      ? toPrismaRecurrence(normalizeRecurrence(input.recurrence))
+      : toPrismaRecurrence(parseRecurrenceJson(existing.recurrence));
 
-  db.events[index] = updatedEvent;
-  writeDb(db);
+  const updated = await prisma.event.update({
+    where: { id },
+    data: {
+      calendarId,
+      title,
+      description:
+        input.description !== undefined ? input.description.trim() : existing.description,
+      startTime,
+      endTime,
+      isAllDay,
+      location: input.location !== undefined ? input.location.trim() : existing.location,
+      color:
+        input.color !== undefined && input.color.trim() !== ''
+          ? input.color.trim()
+          : existing.color,
+      category:
+        input.category !== undefined && input.category.trim() !== ''
+          ? input.category.trim()
+          : existing.category,
+      recurrence: nextRecurrence,
+      reminderMinutes:
+        input.reminderMinutes !== undefined
+          ? normalizeReminderMinutes(input.reminderMinutes)
+          : existing.reminderMinutes
+    }
+  });
 
-  return updatedEvent;
+  return mapEvent(updated);
 }
 
-export function deleteEvent(id: string): boolean {
-  const db = readDb();
-  const exists = db.events.some((event) => event.id === id);
+export async function deleteEvent(id: string, userId: string): Promise<boolean> {
+  const existing = await prisma.event.findFirst({
+    where: { id, userId }
+  });
 
-  if (!exists) {
+  if (!existing) {
     return false;
   }
 
-  db.events = db.events.filter((event) => event.id !== id);
-  db.attendees = db.attendees.filter((attendee) => attendee.eventId !== id);
-  db.notifications = db.notifications.filter((notification) => notification.eventId !== id);
-
-  writeDb(db);
+  await prisma.event.delete({
+    where: { id }
+  });
   return true;
 }

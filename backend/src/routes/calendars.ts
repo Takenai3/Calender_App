@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import { requireAuth } from '../middlewares/requireAuth';
 import {
   createCalendar,
   deleteCalendar,
@@ -6,74 +7,69 @@ import {
   getCalendarById,
   updateCalendar
 } from '../services/calendarService';
-import { ServiceError } from '../types/errors';
 import { CreateCalendarInput, UpdateCalendarInput } from '../types/models';
 
 const router = Router();
+router.use(requireAuth);
 
-function handleError(res: Response, error: unknown): void {
-  if (error instanceof ServiceError) {
-    res.status(error.statusCode).json({ error: error.message });
-    return;
-  }
-  const message = error instanceof Error ? error.message : 'Lỗi máy chủ nội bộ';
-  res.status(500).json({ error: message });
-}
-
-router.get('/', (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const calendars = getAllCalendars();
+    const calendars = await getAllCalendars(req.user!.id);
     res.json(calendars);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.get('/:id', (req: Request, res: Response) => {
+router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const calendar = getCalendarById(req.params.id);
+    const calendar = await getCalendarById(req.params.id, req.user!.id);
     if (!calendar) {
       res.status(404).json({ error: 'Không tìm thấy lịch' });
       return;
     }
     res.json(calendar);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const created = createCalendar(req.body as CreateCalendarInput);
+    const created = await createCalendar(req.body as CreateCalendarInput, req.user!.id);
     res.status(201).json(created);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.put('/:id', (req: Request, res: Response) => {
+router.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const updated = updateCalendar(req.params.id, req.body as UpdateCalendarInput);
+    const updated = await updateCalendar(
+      req.params.id,
+      req.body as UpdateCalendarInput,
+      req.user!.id
+    );
     if (!updated) {
       res.status(404).json({ error: 'Không tìm thấy lịch' });
       return;
     }
     res.json(updated);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const deleted = deleteCalendar(req.params.id);
+    const deleted = await deleteCalendar(req.params.id, req.user!.id);
     if (!deleted) {
       res.status(404).json({ error: 'Không tìm thấy lịch' });
       return;
     }
     res.status(204).send();
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 

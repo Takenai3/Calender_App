@@ -1,34 +1,54 @@
-import { generateId, readDb, writeDb } from '../data/storage';
-import { ServiceError } from '../types/errors';
+import crypto from 'crypto';
+import { Calendar as PrismaCalendar } from '@prisma/client';
+import { prisma } from '../db/prisma';
+import { AppError } from '../middlewares/errorHandler';
 import { Calendar, CreateCalendarInput, UpdateCalendarInput } from '../types/models';
 
-export function getAllCalendars(): Calendar[] {
-  const db = readDb();
-  return db.calendars;
+function createPrefixedId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
-export function getCalendarById(id: string): Calendar | undefined {
-  const db = readDb();
-  return db.calendars.find((calendar) => calendar.id === id);
+function mapCalendar(row: PrismaCalendar): Calendar {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    color: row.color,
+    isDefault: row.isDefault,
+    isVisible: row.isVisible
+  };
 }
 
-export function createCalendar(input: CreateCalendarInput): Calendar {
+export async function getAllCalendars(userId: string): Promise<Calendar[]> {
+  const rows = await prisma.calendar.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'asc' }
+  });
+  return rows.map(mapCalendar);
+}
+
+export async function getCalendarById(
+  id: string,
+  userId: string
+): Promise<Calendar | undefined> {
+  const row = await prisma.calendar.findFirst({
+    where: { id, userId }
+  });
+  return row ? mapCalendar(row) : undefined;
+}
+
+export async function createCalendar(
+  input: CreateCalendarInput,
+  userId: string
+): Promise<Calendar> {
   if (typeof input.name !== 'string' || input.name.trim() === '') {
-    throw new ServiceError('Tên lịch không được để trống', 400);
+    throw new AppError(400, 'Tên lịch không được để trống');
   }
 
-  const db = readDb();
   const isDefault = Boolean(input.isDefault);
-
-  if (isDefault) {
-    db.calendars = db.calendars.map((calendar) => ({
-      ...calendar,
-      isDefault: false
-    }));
-  }
-
-  const newCalendar: Calendar = {
-    id: generateId('cal'),
+  const data = {
+    id: createPrefixedId('cal'),
+    userId,
     name: input.name.trim(),
     description: typeof input.description === 'string' ? input.description.trim() : '',
     color:
@@ -39,26 +59,38 @@ export function createCalendar(input: CreateCalendarInput): Calendar {
     isVisible: input.isVisible !== undefined ? Boolean(input.isVisible) : true
   };
 
-  db.calendars.push(newCalendar);
-  writeDb(db);
-
-  return newCalendar;
-}
-
-export function updateCalendar(id: string, input: UpdateCalendarInput): Calendar | null {
-  const db = readDb();
-  const index = db.calendars.findIndex((calendar) => calendar.id === id);
-
-  if (index === -1) {
-    return null;
+  if (isDefault) {
+    const created = await prisma.$transaction(async (tx) => {
+      await tx.calendar.updateMany({
+        where: { userId },
+        data: { isDefault: false }
+      });
+      return tx.calendar.create({ data });
+    });
+    return mapCalendar(created);
   }
 
-  const existing = db.calendars[index];
+  const created = await prisma.calendar.create({ data });
+  return mapCalendar(created);
+}
+
+export async function updateCalendar(
+  id: string,
+  input: UpdateCalendarInput,
+  userId: string
+): Promise<Calendar | null> {
+  const existing = await prisma.calendar.findFirst({
+    where: { id, userId }
+  });
+
+  if (!existing) {
+    return null;
+  }
 
   let name = existing.name;
   if (input.name !== undefined) {
     if (typeof input.name !== 'string' || input.name.trim() === '') {
-      throw new ServiceError('Tên lịch không được để trống', 400);
+      throw new AppError(400, 'Tên lịch không được để trống');
     }
     name = input.name.trim();
   }
@@ -66,14 +98,7 @@ export function updateCalendar(id: string, input: UpdateCalendarInput): Calendar
   const nextIsDefault =
     input.isDefault !== undefined ? Boolean(input.isDefault) : existing.isDefault;
 
-  if (input.isDefault === true) {
-    db.calendars = db.calendars.map((calendar) =>
-      calendar.id === id ? calendar : { ...calendar, isDefault: false }
-    );
-  }
-
-  const updatedCalendar: Calendar = {
-    ...existing,
+  const updateData = {
     name,
     description:
       input.description !== undefined ? input.description.trim() : existing.description,
@@ -85,35 +110,42 @@ export function updateCalendar(id: string, input: UpdateCalendarInput): Calendar
     isVisible: input.isVisible !== undefined ? Boolean(input.isVisible) : existing.isVisible
   };
 
-  db.calendars[index] = updatedCalendar;
-  writeDb(db);
+  if (input.isDefault === true) {
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.calendar.updateMany({
+        where: { userId, NOT: { id } },
+        data: { isDefault: false }
+      });
+      return tx.calendar.update({
+        where: { id },
+        data: updateData
+      });
+    });
+    return mapCalendar(updated);
+  }
 
-  return updatedCalendar;
+  const updated = await prisma.calendar.update({
+    where: { id },
+    data: updateData
+  });
+  return mapCalendar(updated);
 }
 
-export function deleteCalendar(id: string): boolean {
-  const db = readDb();
-  const target = db.calendars.find((calendar) => calendar.id === id);
+export async function deleteCalendar(id: string, userId: string): Promise<boolean> {
+  const target = await prisma.calendar.findFirst({
+    where: { id, userId }
+  });
 
   if (!target) {
     return false;
   }
 
   if (target.isDefault) {
-    throw new ServiceError('Không thể xóa lịch mặc định', 400);
+    throw new AppError(400, 'Không thể xóa lịch mặc định');
   }
 
-  const deletedEventIds = new Set(
-    db.events.filter((event) => event.calendarId === id).map((event) => event.id)
-  );
-
-  db.calendars = db.calendars.filter((calendar) => calendar.id !== id);
-  db.events = db.events.filter((event) => event.calendarId !== id);
-  db.attendees = db.attendees.filter((attendee) => !deletedEventIds.has(attendee.eventId));
-  db.notifications = db.notifications.filter(
-    (notification) => !deletedEventIds.has(notification.eventId)
-  );
-
-  writeDb(db);
+  await prisma.calendar.delete({
+    where: { id }
+  });
   return true;
 }

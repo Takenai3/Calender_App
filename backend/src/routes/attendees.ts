@@ -1,67 +1,63 @@
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import { requireAuth } from '../middlewares/requireAuth';
 import {
   createAttendee,
   deleteAttendee,
   getAttendees,
   updateAttendeeStatus
 } from '../services/attendeeService';
-import { ServiceError } from '../types/errors';
 import { AttendeeStatus, CreateAttendeeInput } from '../types/models';
 
 const router = Router();
+router.use(requireAuth);
 
-function handleError(res: Response, error: unknown): void {
-  if (error instanceof ServiceError) {
-    res.status(error.statusCode).json({ error: error.message });
-    return;
-  }
-  const message = error instanceof Error ? error.message : 'Lỗi máy chủ nội bộ';
-  res.status(500).json({ error: message });
-}
-
-router.get('/', (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const eventId = typeof req.query.eventId === 'string' ? req.query.eventId : undefined;
-    const attendees = getAttendees(eventId);
+    const attendees = await getAttendees(req.user!.id, eventId);
     res.json(attendees);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const created = createAttendee(req.body as CreateAttendeeInput);
+    const created = await createAttendee(req.body as CreateAttendeeInput, req.user!.id);
     res.status(201).json(created);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.patch('/:id', (req: Request, res: Response) => {
+router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const body = req.body as { status?: AttendeeStatus };
-    const updated = updateAttendeeStatus(req.params.id, body.status as AttendeeStatus);
+    const updated = await updateAttendeeStatus(
+      req.params.id,
+      body.status as AttendeeStatus,
+      req.user!.id
+    );
     if (!updated) {
       res.status(404).json({ error: 'Không tìm thấy người tham dự' });
       return;
     }
     res.json(updated);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const deleted = deleteAttendee(req.params.id);
+    const deleted = await deleteAttendee(req.params.id, req.user!.id);
     if (!deleted) {
       res.status(404).json({ error: 'Không tìm thấy người tham dự' });
       return;
     }
     res.status(204).send();
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 

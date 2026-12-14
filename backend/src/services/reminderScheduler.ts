@@ -1,11 +1,8 @@
-import fs from 'fs';
-import { generateId, getDbFilePath, readDb, writeDb } from '../data/storage';
-import {
-  DatabaseSchema,
-  Event,
-  Notification,
-  RecurrenceFrequency
-} from '../types/models';
+import crypto from 'crypto';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../db/prisma';
+import { Event, RecurrenceFrequency } from '../types/models';
+import { mapEvent } from './eventService';
 import { sendDiscordReminder } from './notifierService';
 
 export interface ReminderCheckSummary {
@@ -28,42 +25,25 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_DAY = 86_400_000;
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_TOLERANCE_MINUTES = 2;
+const DEFAULT_DISCORD_DELAY_MS = 300;
 const DEFAULT_MAX_OCCURRENCES = 365;
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 let isChecking = false;
 let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 
-function readDbWithReminderState(): DatabaseSchema {
-  const base = readDb();
-  const dbPath = getDbFilePath();
+function createNotificationId(): string {
+  return `notif-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+}
 
-  let sentInAppReminders: string[] = [];
-  let sentDiscordReminders: string[] = [];
+function isUniqueConstraintError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
 
-  if (fs.existsSync(dbPath)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(dbPath, 'utf-8')) as Partial<DatabaseSchema>;
-      if (Array.isArray(raw.sentInAppReminders)) {
-        sentInAppReminders = raw.sentInAppReminders.filter(
-          (item): item is string => typeof item === 'string'
-        );
-      }
-      if (Array.isArray(raw.sentDiscordReminders)) {
-        sentDiscordReminders = raw.sentDiscordReminders.filter(
-          (item): item is string => typeof item === 'string'
-        );
-      }
-    } catch {
-      // Fallback to empty tracking arrays if raw read fails
-    }
-  }
-
-  return {
-    ...base,
-    sentInAppReminders,
-    sentDiscordReminders
-  };
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function parseDateOnlyToUtcMidnight(dateStr: string): Date | null {
@@ -238,6 +218,18 @@ function resolvePollIntervalMs(override?: number): number {
   return DEFAULT_POLL_INTERVAL_MS;
 }
 
+function resolveDiscordDelayMs(): number {
+  const raw = process.env.REMINDER_DISCORD_DELAY_MS?.trim();
+  if (!raw) {
+    return DEFAULT_DISCORD_DELAY_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    return DEFAULT_DISCORD_DELAY_MS;
+  }
+  return parsed <= 0 ? 0 : parsed;
+}
+
 export async function checkAndDispatchReminders(
   now: Date = new Date(),
   toleranceMinutesOverride?: number
@@ -260,21 +252,29 @@ export async function checkAndDispatchReminders(
   isChecking = true;
 
   try {
-    const snapshot = readDbWithReminderState();
-    const calendarNameById = new Map<string, string>(
-      snapshot.calendars.map((cal) => [cal.id, cal.name])
-    );
-
-    const sentInAppSet = new Set<string>(snapshot.sentInAppReminders ?? []);
-    const sentDiscordSet = new Set<string>(snapshot.sentDiscordReminders ?? []);
-    const newlyCreatedNotifications: Notification[] = [];
-    const newlySentInAppKeys: string[] = [];
-    const newlySentDiscordKeys: string[] = [];
+    const eventRows = await prisma.event.findMany({
+      include: {
+        calendar: true,
+        user: {
+          select: {
+            id: true,
+            discordUserId: true,
+            discordDmChannelId: true
+          }
+        }
+      }
+    });
 
     const nowMs = now.getTime();
     const toleranceMs = resolveToleranceMinutes(toleranceMinutesOverride) * MS_PER_MINUTE;
+    const discordDelayMs = resolveDiscordDelayMs();
 
-    for (const event of snapshot.events) {
+    // Local per-tick cache so multiple due events for the same user in one tick reuse newly opened DM channel
+    const dmChannelByUserId = new Map<string, string | null>();
+    let hasSentDiscordCall = false;
+
+    for (const row of eventRows) {
+      const event = mapEvent(row);
       if (!Array.isArray(event.reminderMinutes) || event.reminderMinutes.length === 0) {
         continue;
       }
@@ -283,7 +283,11 @@ export async function checkAndDispatchReminders(
 
       for (const occurrence of occurrences) {
         for (const minutesBefore of event.reminderMinutes) {
-          if (typeof minutesBefore !== 'number' || !Number.isFinite(minutesBefore) || minutesBefore < 0) {
+          if (
+            typeof minutesBefore !== 'number' ||
+            !Number.isFinite(minutesBefore) ||
+            minutesBefore < 0
+          ) {
             continue;
           }
 
@@ -295,74 +299,129 @@ export async function checkAndDispatchReminders(
           }
 
           summary.matched += 1;
-          const dedupeKey = `${event.id}::${occurrence.occurrenceStart}::${minutesBefore}`;
 
-          // 1. In-app notification deduplication layer
-          if (!sentInAppSet.has(dedupeKey)) {
-            const message =
-              minutesBefore > 0
-                ? `Nhắc lịch: ${event.title} sẽ diễn ra sau ${minutesBefore} phút`
-                : `Nhắc lịch: ${event.title} đang diễn ra`;
+          const inAppKey = `IN_APP::${row.userId}::${row.id}::${occurrence.occurrenceStart}::${minutesBefore}`;
+          const discordKey = `DISCORD::${row.userId}::${row.id}::${occurrence.occurrenceStart}::${minutesBefore}`;
 
-            newlyCreatedNotifications.push({
-              id: generateId('notif'),
-              type: 'REMINDER',
-              message,
-              eventId: event.id,
-              isRead: false,
-              createdAt: now.toISOString()
+          // 1. In-app notification (independent of Discord configuration)
+          try {
+            const existingInApp = await prisma.sentReminder.findUnique({
+              where: { dedupeKey: inAppKey }
             });
-            sentInAppSet.add(dedupeKey);
-            newlySentInAppKeys.push(dedupeKey);
-            summary.inAppCreated += 1;
+
+            if (!existingInApp) {
+              const message =
+                minutesBefore > 0
+                  ? `Nhắc lịch: ${event.title} sẽ diễn ra sau ${minutesBefore} phút`
+                  : `Nhắc lịch: ${event.title} đang diễn ra`;
+
+              try {
+                await prisma.$transaction(async (tx) => {
+                  await tx.sentReminder.create({
+                    data: {
+                      userId: row.userId,
+                      eventId: row.id,
+                      channel: 'IN_APP',
+                      dedupeKey: inAppKey,
+                      sentAt: now
+                    }
+                  });
+                  await tx.notification.create({
+                    data: {
+                      id: createNotificationId(),
+                      userId: row.userId,
+                      eventId: row.id,
+                      type: 'REMINDER',
+                      message,
+                      isRead: false,
+                      createdAt: now
+                    }
+                  });
+                });
+                summary.inAppCreated += 1;
+              } catch (error) {
+                if (!isUniqueConstraintError(error)) {
+                  throw error;
+                }
+              }
+            }
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Unknown in-app reminder error';
+            console.error(`[ReminderScheduler] In-app error for event ${row.id}:`, msg);
           }
 
-          // 2. Discord webhook delivery deduplication layer
-          if (!sentDiscordSet.has(dedupeKey)) {
+          // 2. Per-user Discord Bot DM delivery (isolated per user so one failure never stops others)
+          try {
+            if (!row.user.discordUserId) {
+              summary.discord.skipped += 1;
+              continue;
+            }
+
+            const existingDiscord = await prisma.sentReminder.findUnique({
+              where: { dedupeKey: discordKey }
+            });
+
+            if (existingDiscord) {
+              continue;
+            }
+
+            if (hasSentDiscordCall && discordDelayMs > 0) {
+              await sleep(discordDelayMs);
+            }
+
+            const cachedChannelId = dmChannelByUserId.has(row.user.id)
+              ? (dmChannelByUserId.get(row.user.id) ?? null)
+              : row.user.discordDmChannelId;
+
             const result = await sendDiscordReminder({
               event,
               occurrenceStart: occurrence.occurrenceStart,
               minutesBefore,
-              calendarName: calendarNameById.get(event.calendarId)
+              calendarName: row.calendar.name,
+              target: {
+                userId: row.user.id,
+                discordUserId: row.user.discordUserId,
+                discordDmChannelId: cachedChannelId
+              }
             });
 
+            if (result.dmChannelId !== undefined) {
+              dmChannelByUserId.set(row.user.id, result.dmChannelId);
+            }
+
+            if (result.status !== 'skipped') {
+              hasSentDiscordCall = true;
+            }
+
             if (result.status === 'sent') {
-              sentDiscordSet.add(dedupeKey);
-              newlySentDiscordKeys.push(dedupeKey);
-              summary.discord.sent += 1;
+              try {
+                await prisma.sentReminder.create({
+                  data: {
+                    userId: row.userId,
+                    eventId: row.id,
+                    channel: 'DISCORD',
+                    dedupeKey: discordKey,
+                    sentAt: now
+                  }
+                });
+                summary.discord.sent += 1;
+              } catch (error) {
+                if (!isUniqueConstraintError(error)) {
+                  throw error;
+                }
+              }
             } else if (result.status === 'skipped') {
               summary.discord.skipped += 1;
             } else {
               summary.discord.failed += 1;
             }
+          } catch (error) {
+            summary.discord.failed += 1;
+            const msg = error instanceof Error ? error.message : 'Unknown Discord reminder error';
+            console.error(`[ReminderScheduler] Discord error for event ${row.id}:`, msg);
           }
         }
       }
-    }
-
-    const hasChanges =
-      newlyCreatedNotifications.length > 0 ||
-      newlySentInAppKeys.length > 0 ||
-      newlySentDiscordKeys.length > 0;
-
-    if (hasChanges) {
-      // Re-read latest db state before persisting to avoid clobbering concurrent mutations
-      const latestDb = readDbWithReminderState();
-      const mergedInApp = new Set<string>(latestDb.sentInAppReminders ?? []);
-      const mergedDiscord = new Set<string>(latestDb.sentDiscordReminders ?? []);
-
-      for (const key of newlySentInAppKeys) {
-        mergedInApp.add(key);
-      }
-      for (const key of newlySentDiscordKeys) {
-        mergedDiscord.add(key);
-      }
-
-      latestDb.notifications.push(...newlyCreatedNotifications);
-      latestDb.sentInAppReminders = Array.from(mergedInApp);
-      latestDb.sentDiscordReminders = Array.from(mergedDiscord);
-
-      writeDb(latestDb);
     }
 
     return summary;

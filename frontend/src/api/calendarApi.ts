@@ -11,7 +11,35 @@ import {
   UpdateEventPayload
 } from '../types/models';
 
-const API_BASE_URL = 'http://localhost:4000/api';
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || 'http://localhost:4000/api';
+
+export const AUTH_TOKEN_KEY = 'calendar_auth_token';
+export const AUTH_UNAUTHORIZED_EVENT = 'auth:unauthorized';
+
+export function getStoredToken(): string | null {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string): void {
+  try {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } catch {
+    // Ignore storage write failures in restricted environments
+  }
+}
+
+export function clearStoredToken(): void {
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage removal failures in restricted environments
+  }
+}
 
 export interface EventFilterParams {
   calendarId?: string;
@@ -20,13 +48,31 @@ export interface EventFilterParams {
 }
 
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  if (options?.headers) {
+    const incoming = new Headers(options.headers);
+    incoming.forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options?.headers ?? {})
-    },
-    ...options
+    ...options,
+    headers
   });
+
+  if (response.status === 401) {
+    clearStoredToken();
+    window.dispatchEvent(new window.Event(AUTH_UNAUTHORIZED_EVENT));
+  }
 
   if (!response.ok) {
     const errorBody = (await response.json().catch(() => ({}))) as { error?: string };

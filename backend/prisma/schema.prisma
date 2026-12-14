@@ -1,0 +1,127 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AttendeeStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum NotificationType {
+  REMINDER
+}
+
+enum ReminderChannel {
+  IN_APP
+  DISCORD
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  email              String         @unique
+  passwordHash       String?
+  displayName        String
+  avatarUrl          String?
+  discordUserId      String?        @unique
+  discordDmChannelId String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  calendars          Calendar[]
+  events             Event[]
+  notifications      Notification[]
+  sentReminders      SentReminder[]
+
+  @@map("users")
+}
+
+model Calendar {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String   @default("")
+  color       String
+  isDefault   Boolean  @default(false)
+  isVisible   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  events      Event[]
+
+  @@index([userId])
+  @@map("calendars")
+}
+
+model Event {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calendarId      String
+  calendar        Calendar        @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  title           String
+  description     String          @default("")
+  startTime       String
+  endTime         String
+  isAllDay        Boolean         @default(false)
+  location        String          @default("")
+  color           String
+  category        String          @default("")
+  recurrence      Json?
+  reminderMinutes Int[]           @default([])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  attendees       EventAttendee[]
+  notifications   Notification[]
+  sentReminders   SentReminder[]
+
+  @@index([userId])
+  @@index([calendarId])
+  @@map("events")
+}
+
+model EventAttendee {
+  id      String         @id @default(cuid())
+  eventId String
+  event   Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  email   String
+  status  AttendeeStatus @default(PENDING)
+
+  @@index([eventId])
+  @@map("event_attendees")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId   String
+  event     Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  type      NotificationType @default(REMINDER)
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([eventId])
+  @@map("notifications")
+}
+
+model SentReminder {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId   String
+  event     Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  channel   ReminderChannel
+  dedupeKey String          @unique
+  sentAt    DateTime        @default(now())
+
+  @@index([userId])
+  @@index([eventId])
+  @@map("sent_reminders")
+}

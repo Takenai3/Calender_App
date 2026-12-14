@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import { requireAuth } from '../middlewares/requireAuth';
 import {
   createNotification,
   deleteNotification,
@@ -6,73 +7,64 @@ import {
   markAllNotificationsRead,
   markNotificationRead
 } from '../services/notificationService';
-import { ServiceError } from '../types/errors';
 import { CreateNotificationInput } from '../types/models';
 
 const router = Router();
+router.use(requireAuth);
 
-function handleError(res: Response, error: unknown): void {
-  if (error instanceof ServiceError) {
-    res.status(error.statusCode).json({ error: error.message });
-    return;
-  }
-  const message = error instanceof Error ? error.message : 'Lỗi máy chủ nội bộ';
-  res.status(500).json({ error: message });
-}
-
-router.get('/', (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const notifications = getAllNotifications();
+    const notifications = await getAllNotifications(req.user!.id);
     res.json(notifications);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const created = createNotification(req.body as CreateNotificationInput);
+    const created = await createNotification(req.body as CreateNotificationInput, req.user!.id);
     res.status(201).json(created);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
 // Must be declared before /:id/read so Express does not match "read-all" as :id
-router.patch('/read-all', (_req: Request, res: Response) => {
+router.patch('/read-all', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const updated = markAllNotificationsRead();
+    const updated = await markAllNotificationsRead(req.user!.id);
     res.json(updated);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.patch('/:id/read', (req: Request, res: Response) => {
+router.patch('/:id/read', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const body = req.body as { isRead?: unknown } | undefined;
     const isRead = typeof body?.isRead === 'boolean' ? body.isRead : true;
-    const updated = markNotificationRead(req.params.id, isRead);
+    const updated = await markNotificationRead(req.params.id, req.user!.id, isRead);
     if (!updated) {
       res.status(404).json({ error: 'Không tìm thấy thông báo' });
       return;
     }
     res.json(updated);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const deleted = deleteNotification(req.params.id);
+    const deleted = await deleteNotification(req.params.id, req.user!.id);
     if (!deleted) {
       res.status(404).json({ error: 'Không tìm thấy thông báo' });
       return;
     }
     res.status(204).send();
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 

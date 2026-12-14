@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import { requireAuth } from '../middlewares/requireAuth';
 import {
   createEvent,
   deleteEvent,
@@ -6,78 +7,74 @@ import {
   getEventById,
   updateEvent
 } from '../services/eventService';
-import { ServiceError } from '../types/errors';
 import { CreateEventInput, UpdateEventInput } from '../types/models';
 
 const router = Router();
+router.use(requireAuth);
 
-function handleError(res: Response, error: unknown): void {
-  if (error instanceof ServiceError) {
-    res.status(error.statusCode).json({ error: error.message });
-    return;
-  }
-  const message = error instanceof Error ? error.message : 'Lỗi máy chủ nội bộ';
-  res.status(500).json({ error: message });
-}
-
-router.get('/', (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const calendarId = typeof req.query.calendarId === 'string' ? req.query.calendarId : undefined;
+    const calendarId =
+      typeof req.query.calendarId === 'string' ? req.query.calendarId : undefined;
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
 
-    const events = getAllEvents({ calendarId, category, search });
+    const events = await getAllEvents(req.user!.id, { calendarId, category, search });
     res.json(events);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.get('/:id', (req: Request, res: Response) => {
+router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const event = getEventById(req.params.id);
+    const event = await getEventById(req.params.id, req.user!.id);
     if (!event) {
       res.status(404).json({ error: 'Không tìm thấy sự kiện' });
       return;
     }
     res.json(event);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const created = createEvent(req.body as CreateEventInput);
+    const created = await createEvent(req.body as CreateEventInput, req.user!.id);
     res.status(201).json(created);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.put('/:id', (req: Request, res: Response) => {
+router.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const updated = updateEvent(req.params.id, req.body as UpdateEventInput);
+    const updated = await updateEvent(
+      req.params.id,
+      req.body as UpdateEventInput,
+      req.user!.id
+    );
     if (!updated) {
       res.status(404).json({ error: 'Không tìm thấy sự kiện' });
       return;
     }
     res.json(updated);
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const deleted = deleteEvent(req.params.id);
+    const deleted = await deleteEvent(req.params.id, req.user!.id);
     if (!deleted) {
       res.status(404).json({ error: 'Không tìm thấy sự kiện' });
       return;
     }
     res.status(204).send();
   } catch (error) {
-    handleError(res, error);
+    next(error);
   }
 });
 

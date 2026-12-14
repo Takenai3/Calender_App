@@ -1,5 +1,7 @@
-import { generateId, readDb, writeDb } from '../data/storage';
-import { ServiceError } from '../types/errors';
+import crypto from 'crypto';
+import { EventAttendee as PrismaEventAttendee } from '@prisma/client';
+import { prisma } from '../db/prisma';
+import { AppError } from '../middlewares/errorHandler';
 import { AttendeeStatus, CreateAttendeeInput, EventAttendee } from '../types/models';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -9,90 +11,118 @@ const VALID_STATUSES: ReadonlySet<AttendeeStatus> = new Set([
   'DECLINED'
 ]);
 
-export function getAttendees(eventId?: string): EventAttendee[] {
-  const db = readDb();
-  if (eventId && eventId.trim() !== '') {
-    const trimmed = eventId.trim();
-    return db.attendees.filter((attendee) => attendee.eventId === trimmed);
-  }
-  return db.attendees;
+function createPrefixedId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
-export function createAttendee(input: CreateAttendeeInput): EventAttendee {
+function mapAttendee(row: PrismaEventAttendee): EventAttendee {
+  return {
+    id: row.id,
+    eventId: row.eventId,
+    email: row.email,
+    status: row.status
+  };
+}
+
+export async function getAttendees(
+  userId: string,
+  eventId?: string
+): Promise<EventAttendee[]> {
+  const trimmedEventId = eventId?.trim();
+  const rows = await prisma.eventAttendee.findMany({
+    where: {
+      event: { userId },
+      ...(trimmedEventId ? { eventId: trimmedEventId } : {})
+    }
+  });
+  return rows.map(mapAttendee);
+}
+
+export async function createAttendee(
+  input: CreateAttendeeInput,
+  userId: string
+): Promise<EventAttendee> {
   if (typeof input.eventId !== 'string' || input.eventId.trim() === '') {
-    throw new ServiceError('eventId không được để trống', 400);
+    throw new AppError(400, 'eventId không được để trống');
   }
 
   if (typeof input.email !== 'string' || input.email.trim() === '') {
-    throw new ServiceError('Email người tham dự không được để trống', 400);
+    throw new AppError(400, 'Email người tham dự không được để trống');
   }
 
   const email = input.email.trim().toLowerCase();
   if (!EMAIL_REGEX.test(email)) {
-    throw new ServiceError('Định dạng email không hợp lệ', 400);
+    throw new AppError(400, 'Định dạng email không hợp lệ');
   }
 
   const status: AttendeeStatus = input.status ?? 'PENDING';
   if (!VALID_STATUSES.has(status)) {
-    throw new ServiceError('Trạng thái người tham dự không hợp lệ', 400);
+    throw new AppError(400, 'Trạng thái người tham dự không hợp lệ');
   }
 
-  const db = readDb();
   const eventId = input.eventId.trim();
-  const eventExists = db.events.some((event) => event.id === eventId);
+  const event = await prisma.event.findFirst({
+    where: { id: eventId, userId }
+  });
 
-  if (!eventExists) {
-    throw new ServiceError(`Sự kiện với id "${eventId}" không tồn tại`, 400);
+  if (!event) {
+    throw new AppError(400, `Sự kiện với id "${eventId}" không tồn tại`);
   }
 
-  const newAttendee: EventAttendee = {
-    id: generateId('att'),
-    eventId,
-    email,
-    status
-  };
+  const created = await prisma.eventAttendee.create({
+    data: {
+      id: createPrefixedId('att'),
+      eventId,
+      email,
+      status
+    }
+  });
 
-  db.attendees.push(newAttendee);
-  writeDb(db);
-
-  return newAttendee;
+  return mapAttendee(created);
 }
 
-export function updateAttendeeStatus(
+export async function updateAttendeeStatus(
   id: string,
-  status: AttendeeStatus
-): EventAttendee | null {
+  status: AttendeeStatus,
+  userId: string
+): Promise<EventAttendee | null> {
   if (!VALID_STATUSES.has(status)) {
-    throw new ServiceError('Trạng thái phản hồi phải là PENDING, ACCEPTED hoặc DECLINED', 400);
+    throw new AppError(400, 'Trạng thái phản hồi phải là PENDING, ACCEPTED hoặc DECLINED');
   }
 
-  const db = readDb();
-  const index = db.attendees.findIndex((attendee) => attendee.id === id);
+  const existing = await prisma.eventAttendee.findFirst({
+    where: {
+      id,
+      event: { userId }
+    }
+  });
 
-  if (index === -1) {
+  if (!existing) {
     return null;
   }
 
-  const updated: EventAttendee = {
-    ...db.attendees[index],
-    status
-  };
+  const updated = await prisma.eventAttendee.update({
+    where: { id },
+    data: { status }
+  });
 
-  db.attendees[index] = updated;
-  writeDb(db);
-
-  return updated;
+  return mapAttendee(updated);
 }
 
-export function deleteAttendee(id: string): boolean {
-  const db = readDb();
-  const exists = db.attendees.some((attendee) => attendee.id === id);
+export async function deleteAttendee(id: string, userId: string): Promise<boolean> {
+  const existing = await prisma.eventAttendee.findFirst({
+    where: {
+      id,
+      event: { userId }
+    }
+  });
 
-  if (!exists) {
+  if (!existing) {
     return false;
   }
 
-  db.attendees = db.attendees.filter((attendee) => attendee.id !== id);
-  writeDb(db);
+  await prisma.eventAttendee.delete({
+    where: { id }
+  });
   return true;
 }

@@ -1,11 +1,13 @@
 import { loadEnv } from './utils/env';
+
+loadEnv();
+
 import app from './app';
+import { prisma } from './db/prisma';
 import {
   startReminderScheduler,
   stopReminderScheduler
 } from './services/reminderScheduler';
-
-loadEnv();
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -14,13 +16,21 @@ const server = app.listen(PORT, () => {
   startReminderScheduler();
 });
 
-function handleShutdown(signal: string): void {
+async function handleShutdown(signal: string): Promise<void> {
   console.log(`[Backend] Received ${signal}, shutting down gracefully...`);
   stopReminderScheduler();
-  server.close(() => {
-    process.exit(0);
+  server.close(async () => {
+    try {
+      await prisma.$disconnect();
+    } finally {
+      process.exit(0);
+    }
   });
 }
 
-process.on('SIGINT', () => handleShutdown('SIGINT'));
-process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGINT', () => {
+  void handleShutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void handleShutdown('SIGTERM');
+});
