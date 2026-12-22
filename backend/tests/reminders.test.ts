@@ -648,5 +648,50 @@ describe('Backend Multi-User Reminder Scheduler, Cron Secret & Persistent Discor
         await prisma.sentReminder.findUnique({ where: { dedupeKey: expectedDiscordKey } })
       ).not.toBeNull();
     });
+
+    it('dispatches reminder for materialized Day 4 (01/01/2027) created via POST /api/events with exact time and idempotent dedupeKey', async () => {
+      const authHeader = createAuthHeader();
+      const createRes = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-study',
+          title: 'JLPT',
+          startTime: '2026-12-29T02:00:00.000Z',
+          endTime: '2026-12-29T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', endDate: '2027-01-02' },
+          reminderMinutes: [10]
+        });
+      expect(createRes.status).toBe(201);
+
+      const prisma = await getTestPrisma();
+      const day4Row = await prisma.event.findFirst({
+        where: { title: 'JLPT', startTime: '2027-01-01T02:00:00.000Z' }
+      });
+      expect(day4Row).not.toBeNull();
+      expect(day4Row?.recurrence).toBeNull();
+
+      // Day 4: 2027-01-01 09:00-10:00 VN = 02:00Z-03:00Z -> 10m reminder at 01:50Z
+      const day4Now = new Date('2027-01-01T01:50:30.000Z');
+      const first = await checkAndDispatchReminders(day4Now);
+      expect(first.matched).toBe(1);
+      expect(first.inAppCreated).toBe(1);
+      expect(first.discord.sent).toBe(1);
+
+      const notifs = await prisma.notification.findMany({ where: { eventId: day4Row!.id } });
+      expect(notifs).toHaveLength(1);
+      expect(notifs[0].message).toContain('09:00 – 10:00, 01/01/2027');
+
+      const expectedKey = `DISCORD::${DEFAULT_USER_ID}::${day4Row!.id}::2027-01-01T02:00:00.000Z::10`;
+      expect(
+        await prisma.sentReminder.findUnique({ where: { dedupeKey: expectedKey } })
+      ).not.toBeNull();
+
+      // Second check at same timestamp is idempotent (no duplicate)
+      const second = await checkAndDispatchReminders(day4Now);
+      expect(second.inAppCreated).toBe(0);
+      expect(second.discord.sent).toBe(0);
+    });
   });
 });

@@ -172,8 +172,10 @@ export const CalendarPage: React.FC = () => {
 
   // Event CRUD handlers
   const handleCreateEvent = async (payload: CreateEventPayload) => {
-    const created = await calendarApi.createEvent(payload);
-    setEvents((prev) => [...prev, created]);
+    await calendarApi.createEvent(payload);
+    // Refetch so all materialized recurring occurrences appear immediately without F5
+    const freshEvents = await calendarApi.getEvents();
+    setEvents(freshEvents);
   };
 
   const handleUpdateEvent = async (id: string, payload: UpdateEventPayload) => {

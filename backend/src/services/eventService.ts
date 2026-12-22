@@ -18,12 +18,152 @@ export interface EventFilterParams {
 
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_PREFIX_REGEX = /^(\d{4})-(\d{2})-(\d{2})/;
+const MS_PER_DAY = 86_400_000;
+const MAX_MATERIALIZED_OCCURRENCES = 90;
+const DEFAULT_UNBOUNDED_SHORT_COUNT = 30;
+const DEFAULT_UNBOUNDED_LONG_COUNT = 12;
 const VALID_FREQUENCIES: ReadonlySet<RecurrenceFrequency> = new Set([
   'DAILY',
   'WEEKLY',
   'MONTHLY',
   'YEARLY'
 ]);
+
+export interface MaterializedOccurrenceRange {
+  startTime: string;
+  endTime: string;
+}
+
+export type CreateEventResult = Event & {
+  createdCount?: number;
+};
+
+function parseDateOnlyToUtcMidnight(dateStr: string): Date {
+  const match = DATE_ONLY_REGEX.exec(dateStr.trim());
+  if (!match) {
+    throw new AppError(400, 'Định dạng ngày cho sự kiện cả ngày không hợp lệ (YYYY-MM-DD)');
+  }
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
+function formatUtcDateOnly(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function shiftUtcDateByFrequency(
+  baseDate: Date,
+  frequency: RecurrenceFrequency,
+  step: number
+): Date {
+  if (step === 0) {
+    return new Date(baseDate.getTime());
+  }
+  if (frequency === 'DAILY') {
+    return new Date(baseDate.getTime() + step * MS_PER_DAY);
+  }
+  if (frequency === 'WEEKLY') {
+    return new Date(baseDate.getTime() + step * 7 * MS_PER_DAY);
+  }
+
+  const baseYear = baseDate.getUTCFullYear();
+  const baseMonth = baseDate.getUTCMonth();
+  const baseDay = baseDate.getUTCDate();
+  const hours = baseDate.getUTCHours();
+  const minutes = baseDate.getUTCMinutes();
+  const seconds = baseDate.getUTCSeconds();
+  const ms = baseDate.getUTCMilliseconds();
+
+  let targetYear = baseYear;
+  let targetMonth = baseMonth;
+
+  if (frequency === 'MONTHLY') {
+    const totalMonths = baseMonth + step;
+    targetYear = baseYear + Math.floor(totalMonths / 12);
+    targetMonth = ((totalMonths % 12) + 12) % 12;
+  } else {
+    targetYear = baseYear + step;
+  }
+
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(baseDay, lastDay);
+
+  return new Date(
+    Date.UTC(targetYear, targetMonth, clampedDay, hours, minutes, seconds, ms)
+  );
+}
+
+export function materializeEventOccurrences(
+  startTime: string,
+  endTime: string,
+  isAllDay: boolean,
+  recurrence: RecurrenceRule | null
+): MaterializedOccurrenceRange[] {
+  if (!recurrence) {
+    return [{ startTime, endTime }];
+  }
+
+  const { frequency, count, endDate } = recurrence;
+  const endDateLimit = endDate && endDate.trim() !== '' ? endDate.trim().slice(0, 10) : undefined;
+
+  let maxCount: number;
+  if (count !== undefined) {
+    maxCount = Math.max(1, Math.min(count, MAX_MATERIALIZED_OCCURRENCES));
+  } else if (endDateLimit) {
+    maxCount = MAX_MATERIALIZED_OCCURRENCES;
+  } else {
+    maxCount =
+      frequency === 'MONTHLY' || frequency === 'YEARLY'
+        ? DEFAULT_UNBOUNDED_LONG_COUNT
+        : DEFAULT_UNBOUNDED_SHORT_COUNT;
+  }
+
+  const ranges: MaterializedOccurrenceRange[] = [];
+
+  if (isAllDay) {
+    const baseStartUtc = parseDateOnlyToUtcMidnight(startTime);
+    const baseEndUtc = parseDateOnlyToUtcMidnight(endTime);
+    const daySpan = Math.max(
+      0,
+      Math.round((baseEndUtc.getTime() - baseStartUtc.getTime()) / MS_PER_DAY)
+    );
+
+    for (let step = 0; ranges.length < maxCount; step += 1) {
+      const shifted = shiftUtcDateByFrequency(baseStartUtc, frequency, step);
+      const occStart = formatUtcDateOnly(shifted);
+
+      if (endDateLimit && occStart > endDateLimit) {
+        break;
+      }
+
+      const occEnd = formatUtcDateOnly(new Date(shifted.getTime() + daySpan * MS_PER_DAY));
+      ranges.push({ startTime: occStart, endTime: occEnd });
+    }
+
+    return ranges.length > 0 ? ranges : [{ startTime, endTime }];
+  }
+
+  const baseStart = new Date(startTime);
+  const baseEnd = new Date(endTime);
+  const durationMs = Math.max(0, baseEnd.getTime() - baseStart.getTime());
+
+  for (let step = 0; ranges.length < maxCount; step += 1) {
+    const shifted = shiftUtcDateByFrequency(baseStart, frequency, step);
+    const occStartIso = shifted.toISOString();
+    const occStartDate = occStartIso.slice(0, 10);
+
+    if (endDateLimit && occStartDate > endDateLimit) {
+      break;
+    }
+
+    const occEndIso = new Date(shifted.getTime() + durationMs).toISOString();
+    ranges.push({ startTime: occStartIso, endTime: occEndIso });
+  }
+
+  return ranges.length > 0 ? ranges : [{ startTime, endTime }];
+}
 
 function createPrefixedId(prefix: string): string {
   return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -271,7 +411,7 @@ export async function getEventById(
 export async function createEvent(
   input: CreateEventInput,
   userId: string
-): Promise<Event> {
+): Promise<CreateEventResult> {
   if (typeof input.title !== 'string' || input.title.trim() === '') {
     throw new AppError(400, 'Tiêu đề sự kiện không được để trống');
   }
@@ -303,32 +443,53 @@ export async function createEvent(
   validateTimeRange(startTime, endTime, isAllDay);
 
   const normalizedRecurrence = normalizeRecurrence(input.recurrence);
+  const occurrences = materializeEventOccurrences(
+    startTime,
+    endTime,
+    isAllDay,
+    normalizedRecurrence
+  );
 
-  const created = await prisma.event.create({
-    data: {
-      id: createPrefixedId('evt'),
-      userId,
-      calendarId,
-      title: input.title.trim(),
-      description: typeof input.description === 'string' ? input.description.trim() : '',
-      startTime,
-      endTime,
-      isAllDay,
-      location: typeof input.location === 'string' ? input.location.trim() : '',
-      color:
-        typeof input.color === 'string' && input.color.trim() !== ''
-          ? input.color.trim()
-          : targetCalendar.color,
-      category:
-        typeof input.category === 'string' && input.category.trim() !== ''
-          ? input.category.trim()
-          : 'General',
-      recurrence: toPrismaRecurrence(normalizedRecurrence),
-      reminderMinutes: normalizeReminderMinutes(input.reminderMinutes)
+  const sharedFields = {
+    userId,
+    calendarId,
+    title: input.title.trim(),
+    description: typeof input.description === 'string' ? input.description.trim() : '',
+    isAllDay,
+    location: typeof input.location === 'string' ? input.location.trim() : '',
+    color:
+      typeof input.color === 'string' && input.color.trim() !== ''
+        ? input.color.trim()
+        : targetCalendar.color,
+    category:
+      typeof input.category === 'string' && input.category.trim() !== ''
+        ? input.category.trim()
+        : 'General',
+    recurrence: Prisma.JsonNull,
+    reminderMinutes: normalizeReminderMinutes(input.reminderMinutes)
+  };
+
+  const createdRows = await prisma.$transaction(async (tx) => {
+    const rows: PrismaEvent[] = [];
+    for (const occ of occurrences) {
+      const row = await tx.event.create({
+        data: {
+          id: createPrefixedId('evt'),
+          ...sharedFields,
+          startTime: occ.startTime,
+          endTime: occ.endTime
+        }
+      });
+      rows.push(row);
     }
+    return rows;
   });
 
-  return mapEvent(created);
+  const firstMapped = mapEvent(createdRows[0]);
+  return {
+    ...firstMapped,
+    createdCount: createdRows.length
+  };
 }
 
 export async function updateEvent(

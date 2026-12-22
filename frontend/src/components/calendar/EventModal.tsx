@@ -101,7 +101,7 @@ function formatOccurrenceRangeVi(range: SelectedDateRange): string {
 }
 
 type RecurrenceOption = 'NONE' | RecurrenceFrequency;
-type RecurrenceEndMode = 'count' | 'endDate';
+type RecurrenceEndMode = 'count' | 'endDate' | 'never';
 
 export const EventModal: React.FC<EventModalProps> = ({
   isOpen,
@@ -170,9 +170,13 @@ export const EventModal: React.FC<EventModalProps> = ({
           setRecurrenceEndMode('endDate');
           setRecurrenceEndDate(formatDateOnly(event.recurrence.endDate));
           setRecurrenceCount(String(event.recurrence.count ?? 5));
-        } else {
+        } else if (event.recurrence.count !== undefined) {
           setRecurrenceEndMode('count');
-          setRecurrenceCount(String(event.recurrence.count ?? 5));
+          setRecurrenceCount(String(event.recurrence.count));
+          setRecurrenceEndDate('');
+        } else {
+          setRecurrenceEndMode('never');
+          setRecurrenceCount('5');
           setRecurrenceEndDate('');
         }
       } else {
@@ -396,7 +400,8 @@ export const EventModal: React.FC<EventModalProps> = ({
     }
 
     let recurrence: RecurrenceRule | null = null;
-    if (recurrenceFreq !== 'NONE') {
+    const allowRecurrenceInput = mode === 'create' || Boolean(event?.recurrence);
+    if (allowRecurrenceInput && recurrenceFreq !== 'NONE') {
       if (recurrenceEndMode === 'count') {
         const parsedCount = Number(recurrenceCount);
         if (!Number.isInteger(parsedCount) || parsedCount < 1) {
@@ -404,7 +409,7 @@ export const EventModal: React.FC<EventModalProps> = ({
           return;
         }
         recurrence = { frequency: recurrenceFreq, count: parsedCount };
-      } else {
+      } else if (recurrenceEndMode === 'endDate') {
         if (!recurrenceEndDate) {
           setValidationError('Chọn ngày kết thúc cho chuỗi lặp lại.');
           return;
@@ -413,6 +418,8 @@ export const EventModal: React.FC<EventModalProps> = ({
           frequency: recurrenceFreq,
           endDate: formatDateOnly(recurrenceEndDate)
         };
+      } else {
+        recurrence = { frequency: recurrenceFreq };
       }
     }
 
@@ -494,7 +501,7 @@ export const EventModal: React.FC<EventModalProps> = ({
           onSubmit={(e) => void handleSubmit(e)}
           className="flex-1 space-y-4 overflow-y-auto px-6 py-5"
         >
-          {isRecurringInstance && mode === 'edit' && (
+          {isRecurringInstance && mode === 'edit' && Boolean(event?.recurrence) && (
             <div className="flex items-start gap-2 rounded-xl border border-line bg-frost px-3.5 py-2.5 text-xs text-ink-800">
               <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" />
               <div className="space-y-1">
@@ -677,60 +684,73 @@ export const EventModal: React.FC<EventModalProps> = ({
             />
           </div>
 
-          {/* Recurrence */}
-          <div className="rounded-xl border border-line bg-frost p-3.5">
-            <label className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-700">
-              <Repeat className="h-3.5 w-3.5 text-ink-500" />
-              Lặp lại
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <select
-                value={recurrenceFreq}
-                onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceOption)}
-                className="rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-              >
-                <option value="NONE">Không lặp lại</option>
-                <option value="DAILY">Mỗi ngày</option>
-                <option value="WEEKLY">Mỗi tuần</option>
-                <option value="MONTHLY">Mỗi tháng</option>
-                <option value="YEARLY">Mỗi năm</option>
-              </select>
+          {/* Recurrence (shown when creating, or when editing a legacy master recurring event) */}
+          {(mode === 'create' || Boolean(event?.recurrence)) && (
+            <div className="rounded-xl border border-line bg-frost p-3.5">
+              <label className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-700">
+                <Repeat className="h-3.5 w-3.5 text-ink-500" />
+                Lặp lại
+              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <select
+                  value={recurrenceFreq}
+                  onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceOption)}
+                  className="rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                >
+                  <option value="NONE">Không lặp lại</option>
+                  <option value="DAILY">Mỗi ngày</option>
+                  <option value="WEEKLY">Mỗi tuần</option>
+                  <option value="MONTHLY">Mỗi tháng</option>
+                  <option value="YEARLY">Mỗi năm</option>
+                </select>
 
-              {recurrenceFreq !== 'NONE' && (
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Kết thúc lặp lại"
-                    value={recurrenceEndMode}
-                    onChange={(e) =>
-                      setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
-                    }
-                    className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                  >
-                    <option value="count">Kết thúc lặp sau số lần</option>
-                    <option value="endDate">Kết thúc lặp đến ngày</option>
-                  </select>
+                {recurrenceFreq !== 'NONE' && (
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Kết thúc lặp lại"
+                      value={recurrenceEndMode}
+                      onChange={(e) =>
+                        setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
+                      }
+                      className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                    >
+                      <option value="count">Kết thúc lặp sau số lần</option>
+                      <option value="endDate">Kết thúc lặp đến ngày</option>
+                      <option value="never">Không kết thúc</option>
+                    </select>
 
-                  {recurrenceEndMode === 'count' ? (
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={recurrenceCount}
-                      onChange={(e) => setRecurrenceCount(e.target.value)}
-                      className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                    />
-                  ) : (
-                    <input
-                      type="date"
-                      value={recurrenceEndDate}
-                      onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                      className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                    />
-                  )}
-                </div>
+                    {recurrenceEndMode === 'count' && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={recurrenceCount}
+                        onChange={(e) => setRecurrenceCount(e.target.value)}
+                        className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                      />
+                    )}
+                    {recurrenceEndMode === 'endDate' && (
+                      <input
+                        type="date"
+                        value={recurrenceEndDate}
+                        onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                        className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+              {recurrenceFreq !== 'NONE' && recurrenceEndMode === 'never' && (
+                <p className="mt-2 text-[11px] text-ink-500">
+                  Hệ thống tự động tạo sẵn tối đa{' '}
+                  <strong>
+                    {recurrenceFreq === 'MONTHLY' || recurrenceFreq === 'YEARLY' ? '12' : '30'} buổi
+                  </strong>{' '}
+                  độc lập để bạn chỉnh sửa hoặc xóa riêng từng ngày.
+                </p>
               )}
             </div>
-          </div>
+          )}
 
           {/* Reminders */}
           <div className="rounded-xl border border-line bg-frost p-3.5">

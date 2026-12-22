@@ -89,14 +89,25 @@ describe('Backend CRUD API Tests (Events, Calendars, Attendees, Notifications)',
 
       const res = await request(app).post('/api/events').set(authHeader).send(payload);
       expect(res.status).toBe(201);
-      const created = res.body as Event;
+      const created = res.body as Event & { createdCount?: number };
       expect(created.id).toMatch(/^evt-/);
       expect(created.title).toBe(payload.title);
       expect(created.isAllDay).toBe(false);
       expect(created.startTime).toBe('2026-11-10T09:00:00.000Z');
       expect(created.endTime).toBe('2026-11-10T10:30:00.000Z');
-      expect(created.recurrence).toEqual({ frequency: 'WEEKLY', count: 4 });
+      expect(created.recurrence).toBeNull();
+      expect(created.createdCount).toBe(4);
       expect(created.reminderMinutes).toEqual([10, 30]);
+
+      const prisma = await getTestPrisma();
+      const weeklyRows = await prisma.event.findMany({
+        where: { title: payload.title },
+        orderBy: { startTime: 'asc' }
+      });
+      expect(weeklyRows).toHaveLength(4);
+      expect(weeklyRows.every((r) => r.recurrence === null)).toBe(true);
+      expect(weeklyRows[3].startTime).toBe('2026-12-01T09:00:00.000Z');
+      expect(weeklyRows[3].endTime).toBe('2026-12-01T10:30:00.000Z');
     });
 
     it('should create an all-day event and store dates as YYYY-MM-DD', async () => {
@@ -286,6 +297,165 @@ describe('Backend CRUD API Tests (Events, Calendars, Attendees, Notifications)',
       expect(readAllRes.status).toBe(200);
       const updatedList = readAllRes.body as Notification[];
       expect(updatedList.every((n) => n.isRead)).toBe(true);
+    });
+  });
+
+  describe('Materialized Recurring Occurrences (Independent DB Rows)', () => {
+    it('materializes DAILY 2026-12-29 -> 2027-01-02 (09:00-10:00 VN) into 5 independent rows with recurrence: null, supporting independent edit and delete', async () => {
+      // 09:00-10:00 VN (UTC+7) = 02:00Z-03:00Z
+      const createRes = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-study',
+          title: 'JLPT Materialized',
+          startTime: '2026-12-29T02:00:00.000Z',
+          endTime: '2026-12-29T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', endDate: '2027-01-02' },
+          reminderMinutes: [10]
+        });
+
+      expect(createRes.status).toBe(201);
+      expect((createRes.body as Event & { createdCount?: number }).createdCount).toBe(5);
+
+      const listRes = await request(app)
+        .get('/api/events?search=JLPT%20Materialized')
+        .set(authHeader);
+      expect(listRes.status).toBe(200);
+      const rows = listRes.body as Event[];
+      expect(rows).toHaveLength(5);
+
+      const expectedDates = [
+        '2026-12-29',
+        '2026-12-30',
+        '2026-12-31',
+        '2027-01-01',
+        '2027-01-02'
+      ];
+      expectedDates.forEach((day, idx) => {
+        expect(rows[idx].recurrence).toBeNull();
+        expect(rows[idx].startTime).toBe(`${day}T02:00:00.000Z`);
+        expect(rows[idx].endTime).toBe(`${day}T03:00:00.000Z`);
+      });
+
+      // Edit ONLY 2027-01-01 endTime -> other 4 days remain untouched
+      const jan1 = rows[3];
+      const editRes = await request(app)
+        .put(`/api/events/${jan1.id}`)
+        .set(authHeader)
+        .send({ endTime: '2027-01-01T04:30:00.000Z' });
+      expect(editRes.status).toBe(200);
+
+      const afterEdit = (
+        await request(app).get('/api/events?search=JLPT%20Materialized').set(authHeader)
+      ).body as Event[];
+      expect(afterEdit[3].endTime).toBe('2027-01-01T04:30:00.000Z');
+      expect(afterEdit[0].endTime).toBe('2026-12-29T03:00:00.000Z');
+      expect(afterEdit[1].endTime).toBe('2026-12-30T03:00:00.000Z');
+      expect(afterEdit[2].endTime).toBe('2026-12-31T03:00:00.000Z');
+      expect(afterEdit[4].endTime).toBe('2027-01-02T03:00:00.000Z');
+
+      // Delete ONLY 2027-01-01 -> 4 rows remain
+      const delRes = await request(app).delete(`/api/events/${jan1.id}`).set(authHeader);
+      expect(delRes.status).toBe(204);
+
+      const afterDelete = (
+        await request(app).get('/api/events?search=JLPT%20Materialized').set(authHeader)
+      ).body as Event[];
+      expect(afterDelete).toHaveLength(4);
+      expect(afterDelete.some((e) => e.startTime.startsWith('2027-01-01'))).toBe(false);
+    });
+
+    it('materializes all-day DAILY (5 days, preserving daySpan) and overnight (23:00 -> 01:00) DAILY accurately', async () => {
+      const allDayRes = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-personal',
+          title: 'AllDay Materialized',
+          startTime: '2026-12-29',
+          endTime: '2026-12-30',
+          isAllDay: true,
+          recurrence: { frequency: 'DAILY', count: 5 }
+        });
+      expect(allDayRes.status).toBe(201);
+      expect((allDayRes.body as Event & { createdCount?: number }).createdCount).toBe(5);
+
+      const allDayRows = (
+        await request(app).get('/api/events?search=AllDay%20Materialized').set(authHeader)
+      ).body as Event[];
+      expect(allDayRows).toHaveLength(5);
+      expect(allDayRows[0].startTime).toBe('2026-12-29');
+      expect(allDayRows[0].endTime).toBe('2026-12-30');
+      expect(allDayRows[4].startTime).toBe('2027-01-02');
+      expect(allDayRows[4].endTime).toBe('2027-01-03');
+
+      const overnightRes = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-work',
+          title: 'Overnight Materialized',
+          startTime: '2026-12-29T23:00:00.000Z',
+          endTime: '2026-12-30T01:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', count: 3 }
+        });
+      expect(overnightRes.status).toBe(201);
+
+      const overnightRows = (
+        await request(app).get('/api/events?search=Overnight%20Materialized').set(authHeader)
+      ).body as Event[];
+      expect(overnightRows).toHaveLength(3);
+      expect(overnightRows[0].startTime).toBe('2026-12-29T23:00:00.000Z');
+      expect(overnightRows[0].endTime).toBe('2026-12-30T01:00:00.000Z');
+      expect(overnightRows[2].startTime).toBe('2026-12-31T23:00:00.000Z');
+      expect(overnightRows[2].endTime).toBe('2027-01-01T01:00:00.000Z');
+    });
+
+    it('enforces safety caps for unbounded DAILY (30), unbounded MONTHLY (12), and count > 90 (capped at 90)', async () => {
+      const unboundedDaily = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-work',
+          title: 'Cap Unbounded Daily',
+          startTime: '2026-12-01T02:00:00.000Z',
+          endTime: '2026-12-01T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY' }
+        });
+      expect(unboundedDaily.status).toBe(201);
+      expect((unboundedDaily.body as Event & { createdCount?: number }).createdCount).toBe(30);
+
+      const unboundedMonthly = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-work',
+          title: 'Cap Unbounded Monthly',
+          startTime: '2026-12-01T02:00:00.000Z',
+          endTime: '2026-12-01T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'MONTHLY' }
+        });
+      expect(unboundedMonthly.status).toBe(201);
+      expect((unboundedMonthly.body as Event & { createdCount?: number }).createdCount).toBe(12);
+
+      const overCapCount = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-work',
+          title: 'Cap Over 90',
+          startTime: '2026-12-01T02:00:00.000Z',
+          endTime: '2026-12-01T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', count: 150 }
+        });
+      expect(overCapCount.status).toBe(201);
+      expect((overCapCount.body as Event & { createdCount?: number }).createdCount).toBe(90);
     });
   });
 });
