@@ -9,6 +9,12 @@
 
   body {
     @apply bg-frost font-sans text-ink-900;
+    caret-color: theme('colors.brand.600');
+  }
+
+  ::selection {
+    background-color: theme('colors.brand.100');
+    color: theme('colors.ink.900');
   }
 
   :focus-visible {

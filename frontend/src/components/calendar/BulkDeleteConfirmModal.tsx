@@ -73,19 +73,25 @@ export const BulkDeleteConfirmModal: React.FC<BulkDeleteConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/45 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/45 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="bulk-delete-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isDeleting) onClose();
+      }}
     >
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-lift sm:rounded-3xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
               <Trash2 className="h-5 w-5" />
             </span>
-            <h2 id="bulk-delete-title" className="font-display text-xl font-bold text-ink-900">
+            <h2
+              id="bulk-delete-title"
+              className="font-display text-xl font-bold tabular-nums text-ink-900"
+            >
               Xác nhận xóa {summary.totalCount} sự kiện?
             </h2>
           </div>
@@ -103,7 +109,10 @@ export const BulkDeleteConfirmModal: React.FC<BulkDeleteConfirmModalProps> = ({
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+            >
               {error}
             </div>
           )}

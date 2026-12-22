@@ -538,7 +538,11 @@ export const CalendarPage: React.FC = () => {
         onCreateEvent={() => openCreateModal(null)}
       />
 
-      <main className="mx-auto max-w-[1600px] px-3 pb-24 pt-2 sm:px-6 lg:pb-6">
+      <main
+        className={`mx-auto max-w-[1600px] px-3 pt-2 sm:px-6 ${
+          selectionMode ? 'pb-44 sm:pb-36' : 'pb-24 lg:pb-6'
+        }`}
+      >
         {error && (
           <div
             role="alert"
@@ -661,12 +665,12 @@ export const CalendarPage: React.FC = () => {
         <div
           role="region"
           aria-label="Thanh công cụ chọn nhiều sự kiện"
-          className="fixed inset-x-2 bottom-3 z-40 mx-auto max-w-5xl rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-2xl backdrop-blur-md sm:inset-x-4 sm:bottom-4 sm:p-4"
+          className="fixed inset-x-2 bottom-3 z-40 mx-auto max-w-5xl rounded-2xl border border-line bg-white p-3 shadow-lift sm:inset-x-4 sm:bottom-4 sm:p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 sm:text-sm">
-                <CheckSquare className="h-4 w-4" />
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-brand-700 sm:text-sm">
+                <CheckSquare className="h-4 w-4 shrink-0" />
                 Đã chọn {selectedIds.size} sự kiện
               </span>
 
@@ -719,16 +723,16 @@ export const CalendarPage: React.FC = () => {
                   setShowBulkDeleteConfirm(true);
                 }}
                 disabled={selectedIds.size === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold tabular-nums text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-4 w-4 shrink-0" />
                 Xóa ({selectedIds.size})
               </button>
             </div>
           </div>
 
           {/* Date range picker & distinct title chips */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-2.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-600">
               <label className="flex items-center gap-1">
                 <span className="font-medium text-ink-500">Từ ngày</span>
@@ -736,7 +740,7 @@ export const CalendarPage: React.FC = () => {
                   type="date"
                   value={rangeStart}
                   onChange={(e) => setRangeStart(e.target.value)}
-                  className="rounded-lg border border-ink-200 bg-frost px-2 py-1 text-xs font-medium text-ink-800 focus:border-brand-500 focus:outline-none"
+                  className="rounded-lg border border-line bg-frost px-2 py-1 text-xs font-medium tabular-nums text-ink-800 transition focus:border-brand-500 focus:ring-2 focus:ring-brand-400/30"
                 />
               </label>
               <label className="flex items-center gap-1">
@@ -745,7 +749,7 @@ export const CalendarPage: React.FC = () => {
                   type="date"
                   value={rangeEnd}
                   onChange={(e) => setRangeEnd(e.target.value)}
-                  className="rounded-lg border border-ink-200 bg-frost px-2 py-1 text-xs font-medium text-ink-800 focus:border-brand-500 focus:outline-none"
+                  className="rounded-lg border border-line bg-frost px-2 py-1 text-xs font-medium tabular-nums text-ink-800 transition focus:border-brand-500 focus:ring-2 focus:ring-brand-400/30"
                 />
               </label>
               <button
@@ -768,7 +772,7 @@ export const CalendarPage: React.FC = () => {
                       key={group.key}
                       type="button"
                       onClick={() => handleToggleTitleGroupChip(group.ids)}
-                      className={`max-w-[180px] truncate rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                      className={`max-w-[180px] truncate rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums transition ${
                         allGroupSelected
                           ? 'bg-brand-600 text-white'
                           : 'bg-frost text-ink-700 hover:bg-ink-100'
