@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Info, Plus, X } from 'lucide-react';
+import { CheckSquare, Info, Plus, Trash2, X } from 'lucide-react';
 import { calendarApi } from '../api/calendarApi';
-import { CalendarView, SelectedDateRange } from '../components/calendar/CalendarView';
+import { BulkDeleteConfirmModal } from '../components/calendar/BulkDeleteConfirmModal';
+import {
+  CalendarView,
+  SelectedDateRange,
+  VisibleDateRange
+} from '../components/calendar/CalendarView';
 import { EventModal } from '../components/calendar/EventModal';
 import { MiniMonth } from '../components/calendar/MiniMonth';
 import { SidebarCalendars } from '../components/calendar/SidebarCalendars';
@@ -17,6 +22,13 @@ import {
   UpdateCalendarPayload,
   UpdateEventPayload
 } from '../types/models';
+import {
+  filterEventIdsBySeriesKey,
+  filterEventIdsInDateRange,
+  getDistinctTitleGroups,
+  getEventLocalDateKeys,
+  summarizeSelectedEvents
+} from '../utils/bulkSelectionUtils';
 import { expandRecurringEvent, filterEvents } from '../utils/dateUtils';
 
 const DEFAULT_CATEGORIES = ['Meeting', 'Work', 'Personal', 'Health', 'Study'];
@@ -55,6 +67,17 @@ export const CalendarPage: React.FC = () => {
   const [focusDate, setFocusDate] = useState<Date | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Multi-select & bulk delete state
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [lastSelectedEventId, setLastSelectedEventId] = useState<string | null>(null);
+  const [visibleRange, setVisibleRange] = useState<VisibleDateRange | null>(null);
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!sidebarOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -63,6 +86,38 @@ export const CalendarPage: React.FC = () => {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [sidebarOpen]);
+
+  // Escape exits selection mode when confirmation modal is not open
+  useEffect(() => {
+    if (!selectionMode || showBulkDeleteConfirm) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+        setLastSelectedEventId(null);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selectionMode, showBulkDeleteConfirm]);
+
+  // Auto-prune stale selected IDs whenever events list changes
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const validIds = new Set(events.map((evt) => evt.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [events]);
 
   const fetchCalendarData = useCallback(async () => {
     try {
@@ -139,6 +194,190 @@ export const CalendarPage: React.FC = () => {
     () => filteredEvents.flatMap((event) => expandRecurringEvent(event)),
     [filteredEvents]
   );
+
+  // Map YYYY-MM-DD -> filtered event IDs for day-cell / day-header checkboxes
+  const dayEventIdsMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const evt of filteredEvents) {
+      const dateKeys = getEventLocalDateKeys(evt);
+      for (const key of dateKeys) {
+        const list = map.get(key);
+        if (list) {
+          list.push(evt.id);
+        } else {
+          map.set(key, [evt.id]);
+        }
+      }
+    }
+    return map;
+  }, [filteredEvents]);
+
+  const titleGroups = useMemo(() => {
+    if (!selectionMode || !rangeStart || !rangeEnd) return [];
+    return getDistinctTitleGroups(filteredEvents, rangeStart, rangeEnd);
+  }, [selectionMode, filteredEvents, rangeStart, rangeEnd]);
+
+  const selectedSummary = useMemo(
+    () => summarizeSelectedEvents(events, selectedIds),
+    [events, selectedIds]
+  );
+
+  const sameTitleTarget = useMemo(() => {
+    if (!selectionMode || selectedIds.size === 0) return null;
+    if (lastSelectedEventId && selectedIds.has(lastSelectedEventId)) {
+      const evt = events.find((e) => e.id === lastSelectedEventId);
+      if (evt) {
+        return { title: evt.title.trim(), calendarId: evt.calendarId };
+      }
+    }
+    if (selectedSummary.groups.length === 1) {
+      const sole = selectedSummary.items[0];
+      if (sole) {
+        return { title: sole.title.trim(), calendarId: sole.calendarId };
+      }
+    }
+    return null;
+  }, [selectionMode, selectedIds, lastSelectedEventId, events, selectedSummary]);
+
+  const handleVisibleRangeChange = useCallback((range: VisibleDateRange) => {
+    setVisibleRange(range);
+    setRangeStart(range.startDate);
+    setRangeEnd(range.endDate);
+  }, []);
+
+  const handleToggleSelectionMode = useCallback(() => {
+    setSelectionMode((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelectedIds(new Set());
+        setLastSelectedEventId(null);
+        setShowBulkDeleteConfirm(false);
+        setBulkDeleteError(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleEventSelect = useCallback((eventId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) {
+        next.delete(eventId);
+      } else {
+        next.add(eventId);
+        setLastSelectedEventId(eventId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleDaySelect = useCallback(
+    (dateKey: string) => {
+      const eventIds = dayEventIdsMap.get(dateKey) ?? [];
+      if (eventIds.length === 0) return;
+      setSelectedIds((prev) => {
+        const allSelected = eventIds.every((id) => prev.has(id));
+        const next = new Set(prev);
+        if (allSelected) {
+          for (const id of eventIds) next.delete(id);
+        } else {
+          for (const id of eventIds) next.add(id);
+          setLastSelectedEventId(eventIds[eventIds.length - 1]);
+        }
+        return next;
+      });
+    },
+    [dayEventIdsMap]
+  );
+
+  const handleSelectVisibleRange = useCallback(() => {
+    if (!visibleRange) return;
+    const ids = filterEventIdsInDateRange(
+      filteredEvents,
+      visibleRange.startDate,
+      visibleRange.endDate
+    );
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  }, [filteredEvents, visibleRange]);
+
+  const handleSelectDateRange = useCallback(() => {
+    if (!rangeStart || !rangeEnd) return;
+    const ids = filterEventIdsInDateRange(filteredEvents, rangeStart, rangeEnd);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  }, [filteredEvents, rangeStart, rangeEnd]);
+
+  const handleSelectSameTitle = useCallback(() => {
+    if (!sameTitleTarget) return;
+    const ids = filterEventIdsBySeriesKey(
+      filteredEvents,
+      sameTitleTarget.calendarId,
+      sameTitleTarget.title,
+      rangeStart || undefined,
+      rangeEnd || undefined
+    );
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  }, [filteredEvents, sameTitleTarget, rangeStart, rangeEnd]);
+
+  const handleToggleTitleGroupChip = useCallback((groupEventIds: string[]) => {
+    if (groupEventIds.length === 0) return;
+    setSelectedIds((prev) => {
+      const allSelected = groupEventIds.every((id) => prev.has(id));
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const id of groupEventIds) next.delete(id);
+      } else {
+        for (const id of groupEventIds) next.add(id);
+        setLastSelectedEventId(groupEventIds[groupEventIds.length - 1]);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    setLastSelectedEventId(null);
+  }, []);
+
+  const handleConfirmBulkDelete = useCallback(async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setIsBulkDeleting(true);
+    setBulkDeleteError(null);
+    try {
+      const result = await calendarApi.bulkDeleteEvents(ids);
+      const [freshEvents, freshNotifs] = await Promise.all([
+        calendarApi.getEvents(),
+        calendarApi.getNotifications()
+      ]);
+      setEvents(freshEvents);
+      setNotifications(freshNotifs);
+      setShowBulkDeleteConfirm(false);
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setLastSelectedEventId(null);
+      setNotice(`Đã xóa thành công ${result.deletedCount} sự kiện`);
+    } catch (err) {
+      setBulkDeleteError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể xóa hàng loạt sự kiện. Vui lòng thử lại.'
+      );
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  }, [selectedIds]);
 
   // Calendar CRUD handlers
   const handleCreateCalendar = async (payload: CreateCalendarPayload) => {
@@ -356,6 +595,13 @@ export const CalendarPage: React.FC = () => {
               onRecurringDragNotice={(msg) => setNotice(msg)}
               focusDate={focusDate}
               onViewDateChange={setViewDate}
+              selectionMode={selectionMode}
+              selectedIds={selectedIds}
+              dayEventIdsMap={dayEventIdsMap}
+              onToggleSelectionMode={handleToggleSelectionMode}
+              onToggleSelectEvent={handleToggleEventSelect}
+              onToggleSelectDate={handleToggleDaySelect}
+              onVisibleRangeChange={handleVisibleRangeChange}
             />
           </div>
         )}
@@ -398,15 +644,161 @@ export const CalendarPage: React.FC = () => {
         </div>
       )}
 
-      {/* Phone: floating create button */}
-      <button
-        type="button"
-        onClick={() => openCreateModal(null)}
-        className="fixed bottom-5 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-ink-900 text-white shadow-lift transition hover:bg-ink-700 sm:hidden"
-        aria-label="Tạo sự kiện"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
+      {/* Floating Selection Action Bar (shown when selectionMode is active) */}
+      {selectionMode && (
+        <div
+          role="region"
+          aria-label="Thanh công cụ chọn nhiều sự kiện"
+          className="fixed inset-x-2 bottom-3 z-40 mx-auto max-w-5xl rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-2xl backdrop-blur-md sm:inset-x-4 sm:bottom-4 sm:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 sm:text-sm">
+                <CheckSquare className="h-4 w-4" />
+                Đã chọn {selectedIds.size} sự kiện
+              </span>
+
+              {visibleRange && (
+                <button
+                  type="button"
+                  onClick={handleSelectVisibleRange}
+                  className="rounded-lg bg-frost px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100"
+                >
+                  {visibleRange.viewType === 'timeGridDay'
+                    ? 'Chọn cả ngày'
+                    : visibleRange.viewType === 'timeGridWeek'
+                      ? 'Chọn cả tuần'
+                      : 'Chọn cả tháng'}
+                </button>
+              )}
+
+              {sameTitleTarget && (
+                <button
+                  type="button"
+                  onClick={handleSelectSameTitle}
+                  className="max-w-[220px] truncate rounded-lg bg-frost px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100"
+                  title={`Chọn tất cả sự kiện cùng tên "${sameTitleTarget.title}" trong khoảng ngày`}
+                >
+                  Chọn cùng tên (&ldquo;{sameTitleTarget.title}&rdquo;)
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleClearSelection}
+                disabled={selectedIds.size === 0}
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-500 transition hover:bg-frost hover:text-ink-900 disabled:opacity-40"
+              >
+                Bỏ chọn
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleSelectionMode}
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-500 transition hover:bg-frost hover:text-ink-900"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkDeleteError(null);
+                  setShowBulkDeleteConfirm(true);
+                }}
+                disabled={selectedIds.size === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+              >
+                <Trash2 className="h-4 w-4" />
+                Xóa ({selectedIds.size})
+              </button>
+            </div>
+          </div>
+
+          {/* Date range picker & distinct title chips */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-600">
+              <label className="flex items-center gap-1">
+                <span className="font-medium text-ink-500">Từ ngày</span>
+                <input
+                  type="date"
+                  value={rangeStart}
+                  onChange={(e) => setRangeStart(e.target.value)}
+                  className="rounded-lg border border-ink-200 bg-frost px-2 py-1 text-xs font-medium text-ink-800 focus:border-brand-500 focus:outline-none"
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                <span className="font-medium text-ink-500">Đến ngày</span>
+                <input
+                  type="date"
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                  className="rounded-lg border border-ink-200 bg-frost px-2 py-1 text-xs font-medium text-ink-800 focus:border-brand-500 focus:outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleSelectDateRange}
+                disabled={!rangeStart || !rangeEnd}
+                className="rounded-lg bg-ink-900 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-ink-700 disabled:opacity-40"
+              >
+                Chọn tất cả trong khoảng
+              </button>
+            </div>
+
+            {titleGroups.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-ink-400">Theo tên:</span>
+                {titleGroups.map((group) => {
+                  const allGroupSelected = group.ids.every((id) => selectedIds.has(id));
+                  return (
+                    <button
+                      key={group.key}
+                      type="button"
+                      onClick={() => handleToggleTitleGroupChip(group.ids)}
+                      className={`max-w-[180px] truncate rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                        allGroupSelected
+                          ? 'bg-brand-600 text-white'
+                          : 'bg-frost text-ink-700 hover:bg-ink-100'
+                      }`}
+                      title={`${group.title} (${group.count} sự kiện)`}
+                    >
+                      {group.title} ({group.count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Phone: floating create button (hidden while selection bar is active) */}
+      {!selectionMode && (
+        <button
+          type="button"
+          onClick={() => openCreateModal(null)}
+          className="fixed bottom-5 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-ink-900 text-white shadow-lift transition hover:bg-ink-700 sm:hidden"
+          aria-label="Tạo sự kiện"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+      )}
+
+      <BulkDeleteConfirmModal
+        isOpen={showBulkDeleteConfirm}
+        summary={selectedSummary}
+        isDeleting={isBulkDeleting}
+        error={bulkDeleteError}
+        onToggleItem={handleToggleEventSelect}
+        onClose={() => {
+          if (!isBulkDeleting) {
+            setShowBulkDeleteConfirm(false);
+            setBulkDeleteError(null);
+          }
+        }}
+        onConfirm={handleConfirmBulkDelete}
+      />
 
       <EventModal
         isOpen={modalState.isOpen}

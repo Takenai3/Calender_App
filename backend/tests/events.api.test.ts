@@ -458,4 +458,182 @@ describe('Backend CRUD API Tests (Events, Calendars, Attendees, Notifications)',
       expect((overCapCount.body as Event & { createdCount?: number }).createdCount).toBe(90);
     });
   });
+
+  describe('POST /api/events/bulk-delete', () => {
+    it('deletes only JLPT events (6) while keeping Họp tổng kết (3), and can also delete all 9 in range 22->27', async () => {
+      // Create 6 materialized JLPT events: 2026-12-22 -> 2026-12-27
+      const jlptCreate = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-study',
+          title: 'JLPT',
+          startTime: '2026-12-22T02:00:00.000Z',
+          endTime: '2026-12-22T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', endDate: '2026-12-27' }
+        });
+      expect(jlptCreate.status).toBe(201);
+
+      // Create 3 Họp tổng kết events on 22, 25, 27
+      for (const day of ['2026-12-22', '2026-12-25', '2026-12-27']) {
+        const res = await request(app)
+          .post('/api/events')
+          .set(authHeader)
+          .send({
+            calendarId: 'cal-work',
+            title: 'Họp tổng kết',
+            startTime: `${day}T07:00:00.000Z`,
+            endTime: `${day}T08:00:00.000Z`,
+            isAllDay: false
+          });
+        expect(res.status).toBe(201);
+      }
+
+      const jlptEvents = (
+        await request(app).get('/api/events?search=JLPT').set(authHeader)
+      ).body as Event[];
+      const hopEvents = (
+        await request(app).get('/api/events?search=H%E1%BB%8Dp%20t%E1%BB%95ng%20k%E1%BA%BFt').set(authHeader)
+      ).body as Event[];
+      expect(jlptEvents).toHaveLength(6);
+      expect(hopEvents).toHaveLength(3);
+
+      // Delete only the 6 JLPT events
+      const delJlptRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: jlptEvents.map((e) => e.id) });
+      expect(delJlptRes.status).toBe(200);
+      expect(delJlptRes.body).toEqual({ deletedCount: 6, requestedCount: 6 });
+
+      const remainingJlpt = (
+        await request(app).get('/api/events?search=JLPT').set(authHeader)
+      ).body as Event[];
+      const remainingHop = (
+        await request(app).get('/api/events?search=H%E1%BB%8Dp%20t%E1%BB%95ng%20k%E1%BA%BFt').set(authHeader)
+      ).body as Event[];
+      expect(remainingJlpt).toHaveLength(0);
+      expect(remainingHop).toHaveLength(3);
+
+      // Now delete the remaining 3 Họp tổng kết events
+      const delHopRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: remainingHop.map((e) => e.id) });
+      expect(delHopRes.status).toBe(200);
+      expect(delHopRes.body).toEqual({ deletedCount: 3, requestedCount: 3 });
+
+      const afterAll = (
+        await request(app).get('/api/events?search=H%E1%BB%8Dp%20t%E1%BB%95ng%20k%E1%BA%BFt').set(authHeader)
+      ).body as Event[];
+      expect(afterAll).toHaveLength(0);
+    });
+
+    it('deduplicates repeated IDs in request payload', async () => {
+      const res = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: ['evt-1', 'evt-1', ' evt-1 '] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ deletedCount: 1, requestedCount: 1 });
+    });
+
+    it('returns 400 for invalid payloads (empty array, non-array, empty string element, > 200 IDs)', async () => {
+      const emptyRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: [] });
+      expect(emptyRes.status).toBe(400);
+
+      const nonArrayRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: 'evt-1' });
+      expect(nonArrayRes.status).toBe(400);
+
+      const emptyItemRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: ['evt-1', '   '] });
+      expect(emptyItemRes.status).toBe(400);
+
+      const overLimitIds = Array.from({ length: 201 }, (_, idx) => `evt-overflow-${idx}`);
+      const overLimitRes = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: overLimitIds });
+      expect(overLimitRes.status).toBe(400);
+    });
+
+    it('enforces multi-user IDOR isolation (only deletes caller-owned events)', async () => {
+      // Register User B and create an event for User B
+      const regB = await request(app).post('/api/auth/register').send({
+        email: 'userb-bulk@example.com',
+        password: 'Password123!',
+        displayName: 'User B'
+      });
+      expect(regB.status).toBe(201);
+      const tokenB = (regB.body as { token: string }).token;
+      const authHeaderB = { Authorization: `Bearer ${tokenB}` };
+
+      const calsB = (await request(app).get('/api/calendars').set(authHeaderB)).body as Calendar[];
+      const evtBRes = await request(app)
+        .post('/api/events')
+        .set(authHeaderB)
+        .send({
+          calendarId: calsB[0].id,
+          title: 'Secret Event B',
+          startTime: '2026-12-25T02:00:00.000Z',
+          endTime: '2026-12-25T03:00:00.000Z',
+          isAllDay: false
+        });
+      expect(evtBRes.status).toBe(201);
+      const evtB = evtBRes.body as Event;
+
+      // User A attempts to bulk-delete both their own evt-1 and User B's evtB.id
+      const res = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: ['evt-1', evtB.id] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ deletedCount: 1, requestedCount: 2 });
+
+      // User B's event must still exist
+      const checkB = await request(app).get(`/api/events/${evtB.id}`).set(authHeaderB);
+      expect(checkB.status).toBe(200);
+      expect((checkB.body as Event).title).toBe('Secret Event B');
+    });
+
+    it('cascades deletion to linked notifications and sent_reminders', async () => {
+      const prisma = await getTestPrisma();
+      await prisma.notification.create({
+        data: {
+          userId: DEFAULT_USER_ID,
+          eventId: 'evt-1',
+          message: 'Bulk Cascade Notif'
+        }
+      });
+      await prisma.sentReminder.create({
+        data: {
+          userId: DEFAULT_USER_ID,
+          eventId: 'evt-1',
+          channel: 'DISCORD',
+          dedupeKey: 'DISCORD::user-demo::evt-1::bulk-cascade-test'
+        }
+      });
+
+      const res = await request(app)
+        .post('/api/events/bulk-delete')
+        .set(authHeader)
+        .send({ ids: ['evt-1'] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ deletedCount: 1, requestedCount: 1 });
+
+      const remainingNotifs = await prisma.notification.findMany({ where: { eventId: 'evt-1' } });
+      const remainingReminders = await prisma.sentReminder.findMany({ where: { eventId: 'evt-1' } });
+      expect(remainingNotifs).toHaveLength(0);
+      expect(remainingReminders).toHaveLength(0);
+    });
+  });
 });

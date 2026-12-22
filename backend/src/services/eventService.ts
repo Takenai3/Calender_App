@@ -22,6 +22,12 @@ const MS_PER_DAY = 86_400_000;
 const MAX_MATERIALIZED_OCCURRENCES = 90;
 const DEFAULT_UNBOUNDED_SHORT_COUNT = 30;
 const DEFAULT_UNBOUNDED_LONG_COUNT = 12;
+export const MAX_BULK_DELETE_IDS = 200;
+
+export interface BulkDeleteEventsResult {
+  deletedCount: number;
+  requestedCount: number;
+}
 const VALID_FREQUENCIES: ReadonlySet<RecurrenceFrequency> = new Set([
   'DAILY',
   'WEEKLY',
@@ -584,4 +590,42 @@ export async function deleteEvent(id: string, userId: string): Promise<boolean> 
     where: { id }
   });
   return true;
+}
+
+export async function bulkDeleteEvents(
+  userId: string,
+  rawIds: unknown
+): Promise<BulkDeleteEventsResult> {
+  if (!Array.isArray(rawIds) || rawIds.length === 0) {
+    throw new AppError(400, 'Danh sách ids phải là mảng không rỗng');
+  }
+
+  const cleanedIds: string[] = [];
+  for (const item of rawIds) {
+    if (typeof item !== 'string' || item.trim() === '') {
+      throw new AppError(400, 'Mỗi phần tử trong danh sách ids phải là chuỗi không rỗng');
+    }
+    cleanedIds.push(item.trim());
+  }
+
+  const uniqueIds = Array.from(new Set(cleanedIds));
+
+  if (uniqueIds.length > MAX_BULK_DELETE_IDS) {
+    throw new AppError(
+      400,
+      `Chỉ được xóa tối đa ${MAX_BULK_DELETE_IDS} sự kiện trong một lần thao tác`
+    );
+  }
+
+  const result = await prisma.event.deleteMany({
+    where: {
+      id: { in: uniqueIds },
+      userId
+    }
+  });
+
+  return {
+    deletedCount: result.count,
+    requestedCount: uniqueIds.length
+  };
 }

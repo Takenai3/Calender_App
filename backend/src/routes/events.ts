@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { requireAuth } from '../middlewares/requireAuth';
 import {
+  bulkDeleteEvents,
   createEvent,
   deleteEvent,
   getAllEvents,
@@ -21,6 +22,16 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 
     const events = await getAllEvents(req.user!.id, { calendarId, category, search });
     res.json(events);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/bulk-delete', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const body = req.body as { ids?: unknown } | undefined;
+    const result = await bulkDeleteEvents(req.user!.id, body?.ids);
+    res.status(200).json(result);
   } catch (error) {
     next(error);
   }

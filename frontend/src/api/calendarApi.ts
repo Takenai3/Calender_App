@@ -132,6 +132,14 @@ export const calendarApi = {
       method: 'DELETE'
     }),
 
+  bulkDeleteEvents: (
+    ids: string[]
+  ): Promise<{ deletedCount: number; requestedCount: number }> =>
+    requestJson<{ deletedCount: number; requestedCount: number }>('/events/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids })
+    }),
+
   getAttendees: (eventId?: string): Promise<EventAttendee[]> => {
     const query = eventId ? `?eventId=${encodeURIComponent(eventId)}` : '';
     return requestJson<EventAttendee[]>(`/attendees${query}`);
