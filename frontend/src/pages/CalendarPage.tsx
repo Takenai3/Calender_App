@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckSquare, Info, Plus, Trash2, X } from 'lucide-react';
-import { calendarApi } from '../api/calendarApi';
+import { BulkDeletePartialError, calendarApi } from '../api/calendarApi';
 import { BulkDeleteConfirmModal } from '../components/calendar/BulkDeleteConfirmModal';
 import {
   CalendarView,
@@ -369,6 +369,18 @@ export const CalendarPage: React.FC = () => {
       setLastSelectedEventId(null);
       setNotice(`Đã xóa thành công ${result.deletedCount} sự kiện`);
     } catch (err) {
+      if (err instanceof BulkDeletePartialError && err.deletedCount > 0) {
+        try {
+          const [freshEvents, freshNotifs] = await Promise.all([
+            calendarApi.getEvents(),
+            calendarApi.getNotifications()
+          ]);
+          setEvents(freshEvents);
+          setNotifications(freshNotifs);
+        } catch {
+          // Keep original partial-delete error visible even if refetch fails
+        }
+      }
       setBulkDeleteError(
         err instanceof Error
           ? err.message

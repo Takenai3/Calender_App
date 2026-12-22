@@ -86,6 +86,20 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+export const MAX_BULK_DELETE_CHUNK_SIZE = 200;
+
+export class BulkDeletePartialError extends Error {
+  readonly deletedCount: number;
+  readonly requestedCount: number;
+
+  constructor(message: string, deletedCount: number, requestedCount: number) {
+    super(message);
+    this.name = 'BulkDeletePartialError';
+    this.deletedCount = deletedCount;
+    this.requestedCount = requestedCount;
+  }
+}
+
 export const calendarApi = {
   getCalendars: (): Promise<Calendar[]> => requestJson<Calendar[]>('/calendars'),
 
@@ -132,13 +146,47 @@ export const calendarApi = {
       method: 'DELETE'
     }),
 
-  bulkDeleteEvents: (
+  bulkDeleteEvents: async (
     ids: string[]
-  ): Promise<{ deletedCount: number; requestedCount: number }> =>
-    requestJson<{ deletedCount: number; requestedCount: number }>('/events/bulk-delete', {
-      method: 'POST',
-      body: JSON.stringify({ ids })
-    }),
+  ): Promise<{ deletedCount: number; requestedCount: number }> => {
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      return { deletedCount: 0, requestedCount: 0 };
+    }
+
+    let totalDeleted = 0;
+    let totalRequested = 0;
+
+    for (let i = 0; i < uniqueIds.length; i += MAX_BULK_DELETE_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + MAX_BULK_DELETE_CHUNK_SIZE);
+      try {
+        const res = await requestJson<{ deletedCount: number; requestedCount: number }>(
+          '/events/bulk-delete',
+          {
+            method: 'POST',
+            body: JSON.stringify({ ids: chunk })
+          }
+        );
+        totalDeleted += res.deletedCount;
+        totalRequested += res.requestedCount;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'Lỗi không xác định';
+        if (totalDeleted > 0) {
+          throw new BulkDeletePartialError(
+            `Đã xóa thành công ${totalDeleted}/${uniqueIds.length} sự kiện nhưng xảy ra lỗi ở phần còn lại: ${reason}`,
+            totalDeleted,
+            uniqueIds.length
+          );
+        }
+        throw err;
+      }
+    }
+
+    return {
+      deletedCount: totalDeleted,
+      requestedCount: totalRequested
+    };
+  },
 
   getAttendees: (eventId?: string): Promise<EventAttendee[]> => {
     const query = eventId ? `?eventId=${encodeURIComponent(eventId)}` : '';
