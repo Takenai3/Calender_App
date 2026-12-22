@@ -11,8 +11,16 @@ import request from 'supertest';
 import { Prisma } from '@prisma/client';
 import app from '../src/app';
 import { DEFAULT_USER_ID } from '../src/constants/defaultUser';
-import { formatReminderTime, sendDiscordDm } from '../src/services/notifierService';
-import { checkAndDispatchReminders } from '../src/services/reminderScheduler';
+import {
+  formatReminderTime,
+  formatReminderTimeRange,
+  sendDiscordDm
+} from '../src/services/notifierService';
+import {
+  checkAndDispatchReminders,
+  generateEventOccurrences
+} from '../src/services/reminderScheduler';
+import { Event } from '../src/types/models';
 import { loadEnv } from '../src/utils/env';
 
 const TEMP_ENV_PATH = path.join(__dirname, '../src/data/.env.test.tmp');
@@ -487,5 +495,158 @@ describe('Backend Multi-User Reminder Scheduler, Cron Secret & Persistent Discor
     expect(formatReminderTime('2026-11-05T07:00:00.000Z', false, 'Asia/Ho_Chi_Minh')).toContain(
       '14:00'
     );
+  });
+
+  describe('Recurring Occurrence End Time (occurrenceEnd) & Day-3 Reminder Content', () => {
+    const baseJlptEvent: Event = {
+      id: 'evt-jlpt',
+      calendarId: 'cal-study',
+      title: 'Ôn JLPT',
+      description: 'Luyện đề N2',
+      // 2026-12-22 19:00 -> 21:00 Asia/Ho_Chi_Minh (UTC+7)
+      startTime: '2026-12-22T12:00:00.000Z',
+      endTime: '2026-12-22T14:00:00.000Z',
+      isAllDay: false,
+      location: 'Nhà riêng',
+      color: '#8b5cf6',
+      category: 'Study',
+      recurrence: { frequency: 'DAILY', count: 5 },
+      reminderMinutes: [10],
+      updatedAt: '2026-12-22T00:00:00.000Z'
+    };
+
+    it('shifts both occurrenceStart and occurrenceEnd for DAILY x5 (22/12 -> 26/12, 19:00-21:00)', () => {
+      const occs = generateEventOccurrences(baseJlptEvent);
+      expect(occs).toHaveLength(5);
+
+      const expectedDays = ['22', '23', '24', '25', '26'];
+      expectedDays.forEach((day, idx) => {
+        expect(occs[idx].occurrenceStart).toBe(`2026-12-${day}T12:00:00.000Z`);
+        expect(occs[idx].occurrenceEnd).toBe(`2026-12-${day}T14:00:00.000Z`);
+        expect(occs[idx].occurrenceEndMs - occs[idx].occurrenceStartMs).toBe(2 * 60 * 60 * 1000);
+      });
+    });
+
+    it('preserves duration for WEEKLY and MONTHLY recurring events', () => {
+      const weeklyEvent: Event = {
+        ...baseJlptEvent,
+        startTime: '2026-12-01T02:00:00.000Z',
+        endTime: '2026-12-01T03:30:00.000Z',
+        recurrence: { frequency: 'WEEKLY', count: 3 }
+      };
+      const weeklyOccs = generateEventOccurrences(weeklyEvent);
+      expect(weeklyOccs).toHaveLength(3);
+      expect(weeklyOccs[2].occurrenceStart).toBe('2026-12-15T02:00:00.000Z');
+      expect(weeklyOccs[2].occurrenceEnd).toBe('2026-12-15T03:30:00.000Z');
+
+      const monthlyEvent: Event = {
+        ...baseJlptEvent,
+        startTime: '2026-01-31T08:00:00.000Z',
+        endTime: '2026-01-31T10:00:00.000Z',
+        recurrence: { frequency: 'MONTHLY', count: 3 }
+      };
+      const monthlyOccs = generateEventOccurrences(monthlyEvent);
+      expect(monthlyOccs).toHaveLength(3);
+      expect(monthlyOccs[1].occurrenceStart).toBe('2026-02-28T08:00:00.000Z');
+      expect(monthlyOccs[1].occurrenceEnd).toBe('2026-02-28T10:00:00.000Z');
+      expect(monthlyOccs[2].occurrenceStart).toBe('2026-03-31T08:00:00.000Z');
+      expect(monthlyOccs[2].occurrenceEnd).toBe('2026-03-31T10:00:00.000Z');
+    });
+
+    it('handles overnight events (23:00 -> 01:00 next day) and multi-day all-day events repeating DAILY', () => {
+      // 23:00 -> 01:00 Asia/Ho_Chi_Minh = 16:00Z -> 18:00Z (and UTC overnight 23:00Z -> 01:00Z next day)
+      const overnightUtc: Event = {
+        ...baseJlptEvent,
+        startTime: '2026-12-22T23:00:00.000Z',
+        endTime: '2026-12-23T01:00:00.000Z',
+        recurrence: { frequency: 'DAILY', count: 3 }
+      };
+      const overnightOccs = generateEventOccurrences(overnightUtc);
+      expect(overnightOccs).toHaveLength(3);
+      expect(overnightOccs[0].occurrenceStart).toBe('2026-12-22T23:00:00.000Z');
+      expect(overnightOccs[0].occurrenceEnd).toBe('2026-12-23T01:00:00.000Z');
+      expect(overnightOccs[2].occurrenceStart).toBe('2026-12-24T23:00:00.000Z');
+      expect(overnightOccs[2].occurrenceEnd).toBe('2026-12-25T01:00:00.000Z');
+
+      // Verify Vietnamese overnight formatting across midnight (23:00 VN -> 01:00 next day VN)
+      const vnOvernight = formatReminderTimeRange(
+        '2026-12-24T16:00:00.000Z',
+        '2026-12-24T18:00:00.000Z',
+        false,
+        'Asia/Ho_Chi_Minh'
+      );
+      expect(vnOvernight).toBe('23:00 24/12/2026 → 01:00 25/12/2026');
+
+      const allDayDaily: Event = {
+        ...baseJlptEvent,
+        startTime: '2026-12-22',
+        endTime: '2026-12-23',
+        isAllDay: true,
+        recurrence: { frequency: 'DAILY', count: 3 }
+      };
+      const allDayOccs = generateEventOccurrences(allDayDaily);
+      expect(allDayOccs).toHaveLength(3);
+      expect(allDayOccs[0].occurrenceStart).toBe('2026-12-22');
+      expect(allDayOccs[0].occurrenceEnd).toBe('2026-12-23');
+      expect(allDayOccs[2].occurrenceStart).toBe('2026-12-24');
+      expect(allDayOccs[2].occurrenceEnd).toBe('2026-12-25');
+    });
+
+    it('displays Day 3 occurrence time (24/12, 19:00-21:00) in both In-App notification and Discord DM (never Day 1)', async () => {
+      const prisma = await getTestPrisma();
+      const created = await prisma.event.create({
+        data: {
+          userId: DEFAULT_USER_ID,
+          calendarId: 'cal-study',
+          title: 'Ôn JLPT',
+          description: 'Luyện đề N2',
+          startTime: '2026-12-22T12:00:00.000Z',
+          endTime: '2026-12-22T14:00:00.000Z',
+          isAllDay: false,
+          location: 'Nhà riêng',
+          color: '#8b5cf6',
+          category: 'Study',
+          recurrence: { frequency: 'DAILY', count: 5 },
+          reminderMinutes: [10]
+        }
+      });
+
+      // Day 3 (2026-12-24 19:00 VN = 12:00Z) -> 10m reminder at 11:50Z
+      const day3Now = new Date('2026-12-24T11:50:30.000Z');
+      const summary = await checkAndDispatchReminders(day3Now);
+
+      expect(summary.matched).toBe(1);
+      expect(summary.inAppCreated).toBe(1);
+      expect(summary.discord.sent).toBe(1);
+
+      // Verify In-App notification shows Day 3 (24/12/2026) and NOT Day 1 (22/12/2026)
+      const notifs = await prisma.notification.findMany({
+        where: { eventId: created.id }
+      });
+      expect(notifs).toHaveLength(1);
+      expect(notifs[0].message).toContain('19:00 – 21:00, 24/12/2026');
+      expect(notifs[0].message).not.toContain('22/12/2026');
+
+      // Verify Discord DM Embed field "Thời gian" shows Day 3 (24/12/2026) and NOT Day 1
+      const msgCall = fetchMock.mock.calls.find(
+        (c) => String(c[0]).endsWith('/messages')
+      );
+      expect(msgCall).toBeDefined();
+      const payload = JSON.parse(String((msgCall![1] as RequestInit).body)) as {
+        embeds: Array<{ fields: Array<{ name: string; value: string }> }>;
+      };
+      const timeField = payload.embeds[0].fields.find((f) => f.name === 'Thời gian');
+      expect(timeField?.value).toBe('19:00 – 21:00, 24/12/2026');
+
+      // Verify dedupeKey format is strictly preserved
+      const expectedInAppKey = `IN_APP::${DEFAULT_USER_ID}::${created.id}::2026-12-24T12:00:00.000Z::10`;
+      const expectedDiscordKey = `DISCORD::${DEFAULT_USER_ID}::${created.id}::2026-12-24T12:00:00.000Z::10`;
+      expect(
+        await prisma.sentReminder.findUnique({ where: { dedupeKey: expectedInAppKey } })
+      ).not.toBeNull();
+      expect(
+        await prisma.sentReminder.findUnique({ where: { dedupeKey: expectedDiscordKey } })
+      ).not.toBeNull();
+    });
   });
 });

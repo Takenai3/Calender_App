@@ -2,10 +2,15 @@ import React, { useMemo } from 'react';
 import { MapPin, Repeat } from 'lucide-react';
 import { CalendarDisplayEvent, Event } from '../../types/models';
 import { formatTime24, relativeDayLabel } from '../../utils/labels';
+import { SelectedDateRange } from './CalendarView';
 
 interface UpcomingEventsProps {
   displayEvents: CalendarDisplayEvent[];
-  onSelectEvent: (event: Event, isRecurringInstance: boolean) => void;
+  onSelectEvent: (
+    event: Event,
+    isRecurringInstance: boolean,
+    occurrence?: SelectedDateRange
+  ) => void;
   limit?: number;
 }
 
@@ -13,6 +18,8 @@ interface UpcomingItem {
   key: string;
   start: Date;
   end: Date;
+  rawStart: string;
+  rawEnd: string;
   allDay: boolean;
   title: string;
   color: string;
@@ -41,6 +48,8 @@ export const UpcomingEvents: React.FC<UpcomingEventsProps> = ({
         key: evt.id,
         start: parseStart(evt),
         end: parseEnd(evt),
+        rawStart: evt.start,
+        rawEnd: evt.end,
         allDay: evt.allDay,
         title: evt.title,
         color: evt.backgroundColor,
@@ -86,7 +95,13 @@ export const UpcomingEvents: React.FC<UpcomingEventsProps> = ({
                   <li key={item.key}>
                     <button
                       type="button"
-                      onClick={() => onSelectEvent(item.original, item.isRecurringInstance)}
+                      onClick={() =>
+                        onSelectEvent(item.original, item.isRecurringInstance, {
+                          startTime: item.rawStart,
+                          endTime: item.rawEnd,
+                          isAllDay: item.allDay
+                        })
+                      }
                       className="flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white"
                     >
                       <span

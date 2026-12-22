@@ -16,6 +16,7 @@ export interface DiscordDmTarget {
 export interface DiscordReminderPayload {
   event: Event;
   occurrenceStart: string;
+  occurrenceEnd?: string;
   minutesBefore: number;
   calendarName?: string;
   target: DiscordDmTarget;
@@ -115,6 +116,71 @@ export function formatReminderTime(
     year: 'numeric',
     hour12: false
   }).format(parsed);
+}
+
+function formatDatePartInTz(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  }).format(date);
+}
+
+function formatTimePartInTz(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(date);
+}
+
+export function formatReminderTimeRange(
+  startValue: string,
+  endValue: string | undefined,
+  isAllDay: boolean,
+  timeZone?: string
+): string {
+  if (!endValue || endValue.trim() === '') {
+    return formatReminderTime(startValue, isAllDay, timeZone);
+  }
+
+  const effectiveTimeZone =
+    timeZone?.trim() || process.env.REMINDER_TIMEZONE?.trim() || DEFAULT_TIMEZONE;
+
+  if (isAllDay) {
+    const startTrimmed = startValue.trim();
+    const endTrimmed = endValue.trim();
+    if (startTrimmed === endTrimmed) {
+      return formatReminderTime(startTrimmed, true, effectiveTimeZone);
+    }
+
+    const startMatch = DATE_ONLY_REGEX.exec(startTrimmed);
+    const endMatch = DATE_ONLY_REGEX.exec(endTrimmed);
+    if (startMatch && endMatch) {
+      return `Cả ngày (${startMatch[3]}/${startMatch[2]}/${startMatch[1]} → ${endMatch[3]}/${endMatch[2]}/${endMatch[1]})`;
+    }
+
+    return `${formatReminderTime(startTrimmed, true, effectiveTimeZone)} → ${formatReminderTime(endTrimmed, true, effectiveTimeZone)}`;
+  }
+
+  const startDate = new Date(startValue);
+  const endDate = new Date(endValue);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return formatReminderTime(startValue, false, effectiveTimeZone);
+  }
+
+  const startDay = formatDatePartInTz(startDate, effectiveTimeZone);
+  const endDay = formatDatePartInTz(endDate, effectiveTimeZone);
+  const startClock = formatTimePartInTz(startDate, effectiveTimeZone);
+  const endClock = formatTimePartInTz(endDate, effectiveTimeZone);
+
+  if (startDay === endDay) {
+    return `${startClock} – ${endClock}, ${startDay}`;
+  }
+
+  return `${startClock} ${startDay} → ${endClock} ${endDay}`;
 }
 
 export async function openDiscordDmChannel(
@@ -235,9 +301,13 @@ export async function sendDiscordDm(
 export async function sendDiscordReminder(
   payload: DiscordReminderPayload
 ): Promise<NotifyResult> {
-  const { event, occurrenceStart, minutesBefore, calendarName, target } = payload;
+  const { event, occurrenceStart, occurrenceEnd, minutesBefore, calendarName, target } = payload;
 
-  const formattedTime = formatReminderTime(occurrenceStart, event.isAllDay);
+  const formattedTime = formatReminderTimeRange(
+    occurrenceStart,
+    occurrenceEnd,
+    event.isAllDay
+  );
   const leadTimeLabel =
     minutesBefore > 0 ? `Còn ${minutesBefore} phút nữa` : 'Đang diễn ra';
 

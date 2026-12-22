@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { Event, RecurrenceFrequency } from '../types/models';
 import { mapEvent } from './eventService';
-import { sendDiscordReminder } from './notifierService';
+import { formatReminderTimeRange, sendDiscordReminder } from './notifierService';
 
 export interface ReminderCheckSummary {
   checkedAt: string;
@@ -16,9 +16,11 @@ export interface ReminderCheckSummary {
   };
 }
 
-interface OccurrenceCandidate {
+export interface OccurrenceCandidate {
   occurrenceStart: string;
+  occurrenceEnd: string;
   occurrenceStartMs: number;
+  occurrenceEndMs: number;
 }
 
 const MS_PER_MINUTE = 60_000;
@@ -146,6 +148,11 @@ export function generateEventOccurrences(
     if (!baseUtc) {
       return [];
     }
+    const baseEndUtc = parseDateOnlyToUtcMidnight(event.endTime) ?? baseUtc;
+    const daySpan = Math.max(
+      0,
+      Math.round((baseEndUtc.getTime() - baseUtc.getTime()) / MS_PER_DAY)
+    );
 
     for (let step = 0; occurrences.length < maxCount; step += 1) {
       const shifted = recurrence
@@ -157,9 +164,16 @@ export function generateEventOccurrences(
         break;
       }
 
+      const endDateStr = formatUtcDateOnly(new Date(shifted.getTime() + daySpan * MS_PER_DAY));
       const anchorMs = allDayDateToAnchorMs(dateStr);
-      if (anchorMs !== null) {
-        occurrences.push({ occurrenceStart: dateStr, occurrenceStartMs: anchorMs });
+      const endAnchorMs = allDayDateToAnchorMs(endDateStr);
+      if (anchorMs !== null && endAnchorMs !== null) {
+        occurrences.push({
+          occurrenceStart: dateStr,
+          occurrenceEnd: endDateStr,
+          occurrenceStartMs: anchorMs,
+          occurrenceEndMs: endAnchorMs
+        });
       }
 
       if (!recurrence) {
@@ -174,6 +188,10 @@ export function generateEventOccurrences(
   if (Number.isNaN(baseDate.getTime())) {
     return [];
   }
+  const baseEndDate = new Date(event.endTime);
+  const durationMs = !Number.isNaN(baseEndDate.getTime())
+    ? Math.max(0, baseEndDate.getTime() - baseDate.getTime())
+    : 0;
 
   for (let step = 0; occurrences.length < maxCount; step += 1) {
     const shifted = recurrence
@@ -186,7 +204,16 @@ export function generateEventOccurrences(
       break;
     }
 
-    occurrences.push({ occurrenceStart: iso, occurrenceStartMs: shifted.getTime() });
+    const occStartMs = shifted.getTime();
+    const occEndMs = occStartMs + durationMs;
+    const occEndIso = new Date(occEndMs).toISOString();
+
+    occurrences.push({
+      occurrenceStart: iso,
+      occurrenceEnd: occEndIso,
+      occurrenceStartMs: occStartMs,
+      occurrenceEndMs: occEndMs
+    });
 
     if (!recurrence) {
       break;
@@ -310,10 +337,15 @@ export async function checkAndDispatchReminders(
             });
 
             if (!existingInApp) {
+              const formattedRange = formatReminderTimeRange(
+                occurrence.occurrenceStart,
+                occurrence.occurrenceEnd,
+                event.isAllDay
+              );
               const message =
                 minutesBefore > 0
-                  ? `Nhắc lịch: ${event.title} sẽ diễn ra sau ${minutesBefore} phút`
-                  : `Nhắc lịch: ${event.title} đang diễn ra`;
+                  ? `Nhắc lịch: ${event.title} sẽ diễn ra sau ${minutesBefore} phút (${formattedRange})`
+                  : `Nhắc lịch: ${event.title} đang diễn ra (${formattedRange})`;
 
               try {
                 await prisma.$transaction(async (tx) => {
@@ -376,6 +408,7 @@ export async function checkAndDispatchReminders(
             const result = await sendDiscordReminder({
               event,
               occurrenceStart: occurrence.occurrenceStart,
+              occurrenceEnd: occurrence.occurrenceEnd,
               minutesBefore,
               calendarName: row.calendar.name,
               target: {

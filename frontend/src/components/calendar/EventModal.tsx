@@ -55,12 +55,49 @@ interface EventModalProps {
   mode: 'create' | 'edit';
   event: Event | null;
   isRecurringInstance: boolean;
+  selectedOccurrence?: SelectedDateRange | null;
   initialRange: SelectedDateRange | null;
   calendars: Calendar[];
   onClose: () => void;
   onCreateEvent: (payload: CreateEventPayload) => Promise<void>;
   onUpdateEvent: (id: string, payload: UpdateEventPayload) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
+}
+
+function formatOccurrenceRangeVi(range: SelectedDateRange): string {
+  if (range.isAllDay) {
+    const fmtDate = (isoDate: string) => {
+      const parts = isoDate.split('-');
+      return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoDate;
+    };
+    return range.startTime === range.endTime
+      ? `Cả ngày ${fmtDate(range.startTime)}`
+      : `Cả ngày ${fmtDate(range.startTime)} → ${fmtDate(range.endTime)}`;
+  }
+
+  const start = new Date(range.startTime);
+  const end = new Date(range.endTime);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return `${range.startTime} → ${range.endTime}`;
+  }
+
+  const dayFmt = new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+  const timeFmt = new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+
+  const startDay = dayFmt.format(start);
+  const endDay = dayFmt.format(end);
+  if (startDay === endDay) {
+    return `${timeFmt.format(start)} – ${timeFmt.format(end)}, ${startDay}`;
+  }
+  return `${timeFmt.format(start)} ${startDay} → ${timeFmt.format(end)} ${endDay}`;
 }
 
 type RecurrenceOption = 'NONE' | RecurrenceFrequency;
@@ -71,6 +108,7 @@ export const EventModal: React.FC<EventModalProps> = ({
   mode,
   event,
   isRecurringInstance,
+  selectedOccurrence,
   initialRange,
   calendars,
   onClose,
@@ -459,10 +497,18 @@ export const EventModal: React.FC<EventModalProps> = ({
           {isRecurringInstance && mode === 'edit' && (
             <div className="flex items-start gap-2 rounded-xl border border-line bg-frost px-3.5 py-2.5 text-xs text-ink-800">
               <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" />
-              <span>
-                Bạn đang chỉnh sửa <strong>chuỗi sự kiện lặp gốc</strong>. Mọi thay đổi sẽ áp dụng
-                cho toàn bộ các lần lặp của sự kiện này.
-              </span>
+              <div className="space-y-1">
+                {selectedOccurrence && (
+                  <p className="font-semibold text-ink-900">
+                    Buổi đang chọn: {formatOccurrenceRangeVi(selectedOccurrence)}
+                  </p>
+                )}
+                <p>
+                  Bạn đang chỉnh sửa <strong>chuỗi sự kiện lặp gốc</strong>. Các ô thời gian bên
+                  dưới là lịch của buổi đầu tiên; mọi thay đổi sẽ áp dụng cho cả chuỗi mà không làm
+                  mất các buổi trước đó.
+                </p>
+              </div>
             </div>
           )}
 
@@ -544,7 +590,9 @@ export const EventModal: React.FC<EventModalProps> = ({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs text-ink-500">Bắt đầu</label>
+                <label className="mb-1 block text-xs text-ink-500">
+                  {recurrenceFreq !== 'NONE' ? 'Bắt đầu (mỗi buổi)' : 'Bắt đầu'}
+                </label>
                 <input
                   type={isAllDay ? 'date' : 'datetime-local'}
                   value={startInput}
@@ -553,7 +601,9 @@ export const EventModal: React.FC<EventModalProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-ink-500">Kết thúc</label>
+                <label className="mb-1 block text-xs text-ink-500">
+                  {recurrenceFreq !== 'NONE' ? 'Kết thúc (mỗi buổi)' : 'Kết thúc'}
+                </label>
                 <input
                   type={isAllDay ? 'date' : 'datetime-local'}
                   value={endInput}
@@ -562,6 +612,12 @@ export const EventModal: React.FC<EventModalProps> = ({
                 />
               </div>
             </div>
+            {recurrenceFreq !== 'NONE' && (
+              <p className="mt-2 text-[11px] text-ink-500">
+                Đây là giờ bắt đầu và kết thúc của <strong>từng buổi riêng lẻ</strong>; ngày dừng
+                chuỗi lặp cấu hình ở mục <strong>Kết thúc lặp lại</strong> bên dưới.
+              </p>
+            )}
           </div>
 
           {/* Location & Color */}
@@ -643,14 +699,15 @@ export const EventModal: React.FC<EventModalProps> = ({
               {recurrenceFreq !== 'NONE' && (
                 <div className="flex items-center gap-2">
                   <select
+                    aria-label="Kết thúc lặp lại"
                     value={recurrenceEndMode}
                     onChange={(e) =>
                       setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
                     }
                     className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   >
-                    <option value="count">Sau số lần</option>
-                    <option value="endDate">Đến ngày</option>
+                    <option value="count">Kết thúc lặp sau số lần</option>
+                    <option value="endDate">Kết thúc lặp đến ngày</option>
                   </select>
 
                   {recurrenceEndMode === 'count' ? (

@@ -67,7 +67,11 @@ export interface SelectedDateRange {
 interface CalendarViewProps {
   displayEvents: CalendarDisplayEvent[];
   onDateSelect: (range: SelectedDateRange) => void;
-  onEventClick: (event: Event, isRecurringInstance: boolean) => void;
+  onEventClick: (
+    event: Event,
+    isRecurringInstance: boolean,
+    occurrence?: SelectedDateRange
+  ) => void;
   onEventTimeChange: (
     eventId: string,
     payload: { startTime: string; endTime: string; isAllDay: boolean }
@@ -153,7 +157,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       isRecurringInstance?: boolean;
     };
     if (!props.originalEvent) return;
-    onEventClick(props.originalEvent, Boolean(props.isRecurringInstance));
+
+    let occurrence: SelectedDateRange | undefined;
+    if (clickInfo.event.start) {
+      if (clickInfo.event.allDay) {
+        const startDate = formatDateOnly(clickInfo.event.start);
+        const rawEnd = clickInfo.event.end
+          ? addDaysToDateOnly(formatDateOnly(clickInfo.event.end), -1)
+          : startDate;
+        occurrence = {
+          startTime: startDate,
+          endTime: rawEnd < startDate ? startDate : rawEnd,
+          isAllDay: true
+        };
+      } else {
+        const startIso = clickInfo.event.start.toISOString();
+        const endIso = clickInfo.event.end
+          ? clickInfo.event.end.toISOString()
+          : startIso;
+        occurrence = {
+          startTime: startIso,
+          endTime: endIso,
+          isAllDay: false
+        };
+      }
+    }
+
+    onEventClick(props.originalEvent, Boolean(props.isRecurringInstance), occurrence);
   };
 
   const handleTimeMutation = async (info: EventDropArg | EventResizeDoneArg) => {

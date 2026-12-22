@@ -27,6 +27,7 @@ interface EventModalState {
   mode: 'create' | 'edit';
   event: Event | null;
   isRecurringInstance: boolean;
+  selectedOccurrence: SelectedDateRange | null;
   initialRange: SelectedDateRange | null;
 }
 
@@ -35,6 +36,7 @@ const CLOSED_MODAL: EventModalState = {
   mode: 'create',
   event: null,
   isRecurringInstance: false,
+  selectedOccurrence: null,
   initialRange: null
 };
 
@@ -221,16 +223,22 @@ export const CalendarPage: React.FC = () => {
       mode: 'create',
       event: null,
       isRecurringInstance: false,
+      selectedOccurrence: null,
       initialRange
     });
   };
 
-  const openEditModal = (event: Event, isRecurringInstance = false) => {
+  const openEditModal = (
+    event: Event,
+    isRecurringInstance = false,
+    selectedOccurrence: SelectedDateRange | null = null
+  ) => {
     setModalState({
       isOpen: true,
       mode: 'edit',
       event,
       isRecurringInstance,
+      selectedOccurrence,
       initialRange: null
     });
   };
@@ -253,9 +261,9 @@ export const CalendarPage: React.FC = () => {
       />
       <UpcomingEvents
         displayEvents={displayEvents}
-        onSelectEvent={(evt, isRecurring) => {
+        onSelectEvent={(evt, isRecurring, occurrence) => {
           setSidebarOpen(false);
-          openEditModal(evt, isRecurring);
+          openEditModal(evt, isRecurring, occurrence ?? null);
         }}
       />
     </div>
@@ -339,7 +347,9 @@ export const CalendarPage: React.FC = () => {
             <CalendarView
               displayEvents={displayEvents}
               onDateSelect={(range) => openCreateModal(range)}
-              onEventClick={(evt, isRecurring) => openEditModal(evt, isRecurring)}
+              onEventClick={(evt, isRecurring, occurrence) =>
+                openEditModal(evt, isRecurring, occurrence ?? null)
+              }
               onEventTimeChange={handleEventTimeChange}
               onRecurringDragNotice={(msg) => setNotice(msg)}
               focusDate={focusDate}
@@ -352,7 +362,9 @@ export const CalendarPage: React.FC = () => {
           <div className="mt-6 lg:hidden">
             <UpcomingEvents
               displayEvents={displayEvents}
-              onSelectEvent={(evt, isRecurring) => openEditModal(evt, isRecurring)}
+              onSelectEvent={(evt, isRecurring, occurrence) =>
+                openEditModal(evt, isRecurring, occurrence ?? null)
+              }
             />
           </div>
         )}
@@ -399,6 +411,7 @@ export const CalendarPage: React.FC = () => {
         mode={modalState.mode}
         event={modalState.event}
         isRecurringInstance={modalState.isRecurringInstance}
+        selectedOccurrence={modalState.selectedOccurrence}
         initialRange={modalState.initialRange}
         calendars={calendars}
         onClose={() => setModalState(CLOSED_MODAL)}

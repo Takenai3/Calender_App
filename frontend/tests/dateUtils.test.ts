@@ -230,5 +230,55 @@ describe('Frontend Date & Calendar Utilities Unit Tests', () => {
       });
       expect(filtered).toHaveLength(2);
     });
+
+    it('shifts both start and end for DAILY x5 (22/12 -> 26/12, 19:00-21:00), overnight (23:00 -> 01:00), and all-day DAILY', () => {
+      const jlptDaily: Event = {
+        ...sampleTimedEvent,
+        id: 'evt-jlpt-fe',
+        title: 'Ôn JLPT',
+        startTime: '2026-12-22T12:00:00.000Z',
+        endTime: '2026-12-22T14:00:00.000Z',
+        recurrence: { frequency: 'DAILY', count: 5 }
+      };
+
+      const dailyInstances = expandRecurringEvent(jlptDaily);
+      expect(dailyInstances).toHaveLength(5);
+      ['22', '23', '24', '25', '26'].forEach((day, idx) => {
+        expect(dailyInstances[idx].start).toBe(`2026-12-${day}T12:00:00.000Z`);
+        expect(dailyInstances[idx].end).toBe(`2026-12-${day}T14:00:00.000Z`);
+        expect(dailyInstances[idx].extendedProps.isRecurringInstance).toBe(idx > 0);
+      });
+
+      // Overnight event (23:00 -> 01:00 next day) repeating DAILY
+      const overnightDaily: Event = {
+        ...sampleTimedEvent,
+        id: 'evt-overnight-fe',
+        startTime: '2026-12-22T23:00:00.000Z',
+        endTime: '2026-12-23T01:00:00.000Z',
+        recurrence: { frequency: 'DAILY', count: 3 }
+      };
+      const overnightInstances = expandRecurringEvent(overnightDaily);
+      expect(overnightInstances).toHaveLength(3);
+      expect(overnightInstances[0].start).toBe('2026-12-22T23:00:00.000Z');
+      expect(overnightInstances[0].end).toBe('2026-12-23T01:00:00.000Z');
+      expect(overnightInstances[2].start).toBe('2026-12-24T23:00:00.000Z');
+      expect(overnightInstances[2].end).toBe('2026-12-25T01:00:00.000Z');
+
+      // All-day event repeating DAILY (preserving 2-day span)
+      const allDayDaily: Event = {
+        ...sampleAllDayEvent,
+        id: 'evt-allday-daily-fe',
+        startTime: '2026-12-22',
+        endTime: '2026-12-23',
+        isAllDay: true,
+        recurrence: { frequency: 'DAILY', count: 3 }
+      };
+      const allDayInstances = expandRecurringEvent(allDayDaily);
+      expect(allDayInstances).toHaveLength(3);
+      expect(allDayInstances[0].start).toBe('2026-12-22');
+      expect(allDayInstances[0].end).toBe('2026-12-23');
+      expect(allDayInstances[2].start).toBe('2026-12-24');
+      expect(allDayInstances[2].end).toBe('2026-12-25');
+    });
   });
 });
