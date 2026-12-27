@@ -19,9 +19,10 @@ export interface EventFilterParams {
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_PREFIX_REGEX = /^(\d{4})-(\d{2})-(\d{2})/;
 const MS_PER_DAY = 86_400_000;
-const MAX_MATERIALIZED_OCCURRENCES = 90;
-const DEFAULT_UNBOUNDED_SHORT_COUNT = 30;
-const DEFAULT_UNBOUNDED_LONG_COUNT = 12;
+export const MAX_MATERIALIZED_OCCURRENCES = 31;
+export const MAX_RECURRENCE_SPAN_DAYS = 31;
+const DEFAULT_UNBOUNDED_SHORT_COUNT = 31;
+const DEFAULT_UNBOUNDED_LONG_COUNT = 1;
 export const MAX_BULK_DELETE_IDS = 200;
 
 export interface BulkDeleteEventsResult {
@@ -135,9 +136,13 @@ export function materializeEventOccurrences(
       0,
       Math.round((baseEndUtc.getTime() - baseStartUtc.getTime()) / MS_PER_DAY)
     );
+    const maxSpanEndMs = baseStartUtc.getTime() + (MAX_RECURRENCE_SPAN_DAYS - 1) * MS_PER_DAY;
 
     for (let step = 0; ranges.length < maxCount; step += 1) {
       const shifted = shiftUtcDateByFrequency(baseStartUtc, frequency, step);
+      if (shifted.getTime() > maxSpanEndMs) {
+        break;
+      }
       const occStart = formatUtcDateOnly(shifted);
 
       if (endDateLimit && occStart > endDateLimit) {
@@ -154,9 +159,13 @@ export function materializeEventOccurrences(
   const baseStart = new Date(startTime);
   const baseEnd = new Date(endTime);
   const durationMs = Math.max(0, baseEnd.getTime() - baseStart.getTime());
+  const maxSpanEndMs = baseStart.getTime() + (MAX_RECURRENCE_SPAN_DAYS - 1) * MS_PER_DAY;
 
   for (let step = 0; ranges.length < maxCount; step += 1) {
     const shifted = shiftUtcDateByFrequency(baseStart, frequency, step);
+    if (shifted.getTime() > maxSpanEndMs) {
+      break;
+    }
     const occStartIso = shifted.toISOString();
     const occStartDate = occStartIso.slice(0, 10);
 

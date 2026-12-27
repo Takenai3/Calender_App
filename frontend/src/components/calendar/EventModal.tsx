@@ -408,15 +408,34 @@ export const EventModal: React.FC<EventModalProps> = ({
           setValidationError('Số lần lặp lại phải là số nguyên dương.');
           return;
         }
+        if (parsedCount > 31) {
+          setValidationError('Số ngày lặp lại tối đa là 31 ngày (tối đa 1 tháng).');
+          return;
+        }
         recurrence = { frequency: recurrenceFreq, count: parsedCount };
       } else if (recurrenceEndMode === 'endDate') {
         if (!recurrenceEndDate) {
           setValidationError('Chọn ngày kết thúc cho chuỗi lặp lại.');
           return;
         }
+        const normalizedEndDate = formatDateOnly(recurrenceEndDate);
+        const startDateKey = startInput.slice(0, 10);
+        const startMs = Date.parse(`${startDateKey}T00:00:00Z`);
+        const endMs = Date.parse(`${normalizedEndDate}T00:00:00Z`);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+          const inclusiveDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
+          if (inclusiveDays < 1) {
+            setValidationError('Ngày kết thúc lặp lại phải lớn hơn hoặc bằng ngày bắt đầu.');
+            return;
+          }
+          if (inclusiveDays > 31) {
+            setValidationError('Chuỗi lặp lại tối đa 31 ngày (tối đa 1 tháng) tính từ ngày bắt đầu.');
+            return;
+          }
+        }
         recurrence = {
           frequency: recurrenceFreq,
-          endDate: formatDateOnly(recurrenceEndDate)
+          endDate: normalizedEndDate
         };
       } else {
         recurrence = { frequency: recurrenceFreq };
@@ -723,30 +742,38 @@ export const EventModal: React.FC<EventModalProps> = ({
                       <input
                         type="number"
                         min={1}
-                        max={90}
+                        max={31}
                         value={recurrenceCount}
                         onChange={(e) => setRecurrenceCount(e.target.value)}
-                        className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                        className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                       />
                     )}
                     {recurrenceEndMode === 'endDate' && (
                       <input
                         type="date"
+                        min={startInput ? startInput.slice(0, 10) : undefined}
+                        max={
+                          startInput
+                            ? new Date(
+                                Date.parse(`${startInput.slice(0, 10)}T00:00:00Z`) +
+                                  30 * 86_400_000
+                              )
+                                .toISOString()
+                                .slice(0, 10)
+                            : undefined
+                        }
                         value={recurrenceEndDate}
                         onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                        className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                        className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                       />
                     )}
                   </div>
                 )}
               </div>
-              {recurrenceFreq !== 'NONE' && recurrenceEndMode === 'never' && (
+              {recurrenceFreq !== 'NONE' && (
                 <p className="mt-2 text-[11px] text-ink-500">
-                  Hệ thống tự động tạo sẵn tối đa{' '}
-                  <strong>
-                    {recurrenceFreq === 'MONTHLY' || recurrenceFreq === 'YEARLY' ? '12' : '30'} buổi
-                  </strong>{' '}
-                  độc lập để bạn chỉnh sửa hoặc xóa riêng từng ngày.
+                  Mỗi chuỗi lặp lại hỗ trợ tối đa <strong>31 ngày (1 tháng)</strong>, tính theo số
+                  ngày lặp của chuỗi đó để bạn chỉnh sửa hoặc xóa riêng từng ngày.
                 </p>
               )}
             </div>

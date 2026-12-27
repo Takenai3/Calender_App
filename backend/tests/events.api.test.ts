@@ -414,7 +414,23 @@ describe('Backend CRUD API Tests (Events, Calendars, Attendees, Notifications)',
       expect(overnightRows[2].endTime).toBe('2027-01-01T01:00:00.000Z');
     });
 
-    it('enforces safety caps for unbounded DAILY (30), unbounded MONTHLY (12), and count > 90 (capped at 90)', async () => {
+    it('enforces 31-day recurrence cap (counts DAYS per series, allowing 31 days of JLPT 9PM-10PM and capping count/endDate > 31)', async () => {
+      // 31 days of JLPT 21:00-22:00 VN (14:00Z-15:00Z) for a whole month -> all 31 created
+      const jlptMonth = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-study',
+          title: 'JLPT 9PM Month',
+          startTime: '2026-12-01T14:00:00.000Z',
+          endTime: '2026-12-01T15:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', count: 31 }
+        });
+      expect(jlptMonth.status).toBe(201);
+      expect((jlptMonth.body as Event & { createdCount?: number }).createdCount).toBe(31);
+
+      // Unbounded DAILY -> capped at 31 days
       const unboundedDaily = await request(app)
         .post('/api/events')
         .set(authHeader)
@@ -427,35 +443,37 @@ describe('Backend CRUD API Tests (Events, Calendars, Attendees, Notifications)',
           recurrence: { frequency: 'DAILY' }
         });
       expect(unboundedDaily.status).toBe(201);
-      expect((unboundedDaily.body as Event & { createdCount?: number }).createdCount).toBe(30);
+      expect((unboundedDaily.body as Event & { createdCount?: number }).createdCount).toBe(31);
 
-      const unboundedMonthly = await request(app)
-        .post('/api/events')
-        .set(authHeader)
-        .send({
-          calendarId: 'cal-work',
-          title: 'Cap Unbounded Monthly',
-          startTime: '2026-12-01T02:00:00.000Z',
-          endTime: '2026-12-01T03:00:00.000Z',
-          isAllDay: false,
-          recurrence: { frequency: 'MONTHLY' }
-        });
-      expect(unboundedMonthly.status).toBe(201);
-      expect((unboundedMonthly.body as Event & { createdCount?: number }).createdCount).toBe(12);
-
+      // count > 31 -> capped at 31
       const overCapCount = await request(app)
         .post('/api/events')
         .set(authHeader)
         .send({
           calendarId: 'cal-work',
-          title: 'Cap Over 90',
+          title: 'Cap Over 31 Count',
           startTime: '2026-12-01T02:00:00.000Z',
           endTime: '2026-12-01T03:00:00.000Z',
           isAllDay: false,
           recurrence: { frequency: 'DAILY', count: 150 }
         });
       expect(overCapCount.status).toBe(201);
-      expect((overCapCount.body as Event & { createdCount?: number }).createdCount).toBe(90);
+      expect((overCapCount.body as Event & { createdCount?: number }).createdCount).toBe(31);
+
+      // endDate > 31 days -> capped at 31 days
+      const overCapEndDate = await request(app)
+        .post('/api/events')
+        .set(authHeader)
+        .send({
+          calendarId: 'cal-work',
+          title: 'Cap Over 31 EndDate',
+          startTime: '2026-12-01T02:00:00.000Z',
+          endTime: '2026-12-01T03:00:00.000Z',
+          isAllDay: false,
+          recurrence: { frequency: 'DAILY', endDate: '2027-03-01' }
+        });
+      expect(overCapEndDate.status).toBe(201);
+      expect((overCapEndDate.body as Event & { createdCount?: number }).createdCount).toBe(31);
     });
   });
 
