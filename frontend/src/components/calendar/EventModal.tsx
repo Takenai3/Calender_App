@@ -265,6 +265,25 @@ export const EventModal: React.FC<EventModalProps> = ({
 
   if (!isOpen) return null;
 
+  const startDateKey = startInput ? startInput.slice(0, 10) : '';
+  const startDateUtcMs = startDateKey ? Date.parse(`${startDateKey}T00:00:00Z`) : NaN;
+  const maxRecurrenceEndDateKey = Number.isFinite(startDateUtcMs)
+    ? new Date(startDateUtcMs + 30 * 86_400_000).toISOString().slice(0, 10)
+    : '';
+  const maxRecurrenceEndDateLabel = maxRecurrenceEndDateKey
+    ? `${maxRecurrenceEndDateKey.slice(8, 10)}/${maxRecurrenceEndDateKey.slice(5, 7)}/${maxRecurrenceEndDateKey.slice(0, 4)}`
+    : '';
+  const isRecurrenceEndDateOverLimit =
+    recurrenceFreq !== 'NONE' &&
+    recurrenceEndMode === 'endDate' &&
+    Boolean(recurrenceEndDate) &&
+    Boolean(maxRecurrenceEndDateKey) &&
+    recurrenceEndDate > maxRecurrenceEndDateKey;
+  const isRecurrenceCountOverLimit =
+    recurrenceFreq !== 'NONE' &&
+    recurrenceEndMode === 'count' &&
+    Number(recurrenceCount) > 31;
+
   const handleCalendarChange = (nextCalendarId: string) => {
     setCalendarId(nextCalendarId);
     if (mode === 'create') {
@@ -739,41 +758,91 @@ export const EventModal: React.FC<EventModalProps> = ({
                     </select>
 
                     {recurrenceEndMode === 'count' && (
-                      <input
-                        type="number"
-                        min={1}
-                        max={31}
-                        value={recurrenceCount}
-                        onChange={(e) => setRecurrenceCount(e.target.value)}
-                        className="w-24 rounded-xl border border-line bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                      />
+                      <div className="group relative">
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={recurrenceCount}
+                          onChange={(e) => setRecurrenceCount(e.target.value)}
+                          title="Tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp lại"
+                          className={`w-24 rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
+                            isRecurrenceCountOverLimit
+                              ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                              : 'border-line focus:border-brand-400 focus:ring-brand-100'
+                          }`}
+                        />
+                        <div
+                          role="tooltip"
+                          className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-52 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+                            isRecurrenceCountOverLimit ? 'bg-red-600' : 'bg-ink-900'
+                          }`}
+                        >
+                          {isRecurrenceCountOverLimit
+                            ? 'Vượt quá giới hạn! Tối đa 31 ngày (1 tháng).'
+                            : 'Giới hạn tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp.'}
+                        </div>
+                      </div>
                     )}
                     {recurrenceEndMode === 'endDate' && (
-                      <input
-                        type="date"
-                        min={startInput ? startInput.slice(0, 10) : undefined}
-                        max={
-                          startInput
-                            ? new Date(
-                                Date.parse(`${startInput.slice(0, 10)}T00:00:00Z`) +
-                                  30 * 86_400_000
-                              )
-                                .toISOString()
-                                .slice(0, 10)
-                            : undefined
-                        }
-                        value={recurrenceEndDate}
-                        onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                        className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                      />
+                      <div className="group relative flex-1">
+                        <input
+                          type="date"
+                          min={startDateKey || undefined}
+                          max={maxRecurrenceEndDateKey || undefined}
+                          value={recurrenceEndDate}
+                          onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                          title={
+                            maxRecurrenceEndDateLabel
+                              ? `Các ngày sau ${maxRecurrenceEndDateLabel} vượt quá giới hạn 31 ngày (1 tháng)`
+                              : 'Giới hạn tối đa 31 ngày (1 tháng)'
+                          }
+                          className={`w-full rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
+                            isRecurrenceEndDateOverLimit
+                              ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                              : 'border-line focus:border-brand-400 focus:ring-brand-100'
+                          }`}
+                        />
+                        {maxRecurrenceEndDateLabel && (
+                          <div
+                            role="tooltip"
+                            className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-64 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+                              isRecurrenceEndDateOverLimit ? 'bg-red-600' : 'bg-ink-900'
+                            }`}
+                          >
+                            {isRecurrenceEndDateOverLimit
+                              ? `Ngày đã chọn vượt quá giới hạn 31 ngày! Chỉ hỗ trợ tối đa đến ${maxRecurrenceEndDateLabel}.`
+                              : `Giới hạn tối đa 31 ngày (1 tháng): chỉ chọn được đến ${maxRecurrenceEndDateLabel}.`}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
               </div>
+              {(isRecurrenceEndDateOverLimit || isRecurrenceCountOverLimit) && (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700"
+                >
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {isRecurrenceEndDateOverLimit && maxRecurrenceEndDateLabel
+                      ? `Ngày kết thúc vượt quá giới hạn 31 ngày (tối đa đến ${maxRecurrenceEndDateLabel}).`
+                      : 'Số lần lặp lại vượt quá giới hạn tối đa 31 ngày (1 tháng).'}
+                  </span>
+                </div>
+              )}
               {recurrenceFreq !== 'NONE' && (
                 <p className="mt-2 text-[11px] text-ink-500">
-                  Mỗi chuỗi lặp lại hỗ trợ tối đa <strong>31 ngày (1 tháng)</strong>, tính theo số
-                  ngày lặp của chuỗi đó để bạn chỉnh sửa hoặc xóa riêng từng ngày.
+                  Mỗi chuỗi lặp lại hỗ trợ tối đa <strong>31 ngày (1 tháng)</strong>
+                  {maxRecurrenceEndDateLabel ? (
+                    <>
+                      {' '}
+                      (tối đa đến <strong className="tabular-nums">{maxRecurrenceEndDateLabel}</strong>)
+                    </>
+                  ) : null}
+                  , tính theo số ngày lặp của chuỗi đó để bạn chỉnh sửa hoặc xóa riêng từng ngày.
                 </p>
               )}
             </div>
