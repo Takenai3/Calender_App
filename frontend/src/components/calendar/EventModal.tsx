@@ -511,7 +511,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       aria-modal="true"
       aria-labelledby="event-modal-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-lift sm:max-h-[90vh] sm:rounded-3xl">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-lift sm:max-h-[90vh] sm:rounded-3xl">
         {/* Header */}
         <div className="flex items-center justify-between px-5 pb-2 pt-5 sm:px-6">
           <div className="flex items-center gap-3">
@@ -729,11 +729,19 @@ export const EventModal: React.FC<EventModalProps> = ({
                 <Repeat className="h-3.5 w-3.5 text-ink-500" />
                 Lặp lại
               </label>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div
+                className={`grid grid-cols-1 gap-2.5 ${
+                  recurrenceFreq === 'NONE'
+                    ? 'sm:grid-cols-1'
+                    : recurrenceEndMode === 'never'
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-3'
+                }`}
+              >
                 <select
                   value={recurrenceFreq}
                   onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceOption)}
-                  className="rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                  className="w-full min-w-0 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 >
                   <option value="NONE">Không lặp lại</option>
                   <option value="DAILY">Mỗi ngày</option>
@@ -743,78 +751,77 @@ export const EventModal: React.FC<EventModalProps> = ({
                 </select>
 
                 {recurrenceFreq !== 'NONE' && (
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label="Kết thúc lặp lại"
-                      value={recurrenceEndMode}
-                      onChange={(e) =>
-                        setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
-                      }
-                      className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-ink-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                    >
-                      <option value="count">Kết thúc lặp sau số lần</option>
-                      <option value="endDate">Kết thúc lặp đến ngày</option>
-                      <option value="never">Không kết thúc</option>
-                    </select>
+                  <select
+                    aria-label="Kết thúc lặp lại"
+                    value={recurrenceEndMode}
+                    onChange={(e) =>
+                      setRecurrenceEndMode(e.target.value as RecurrenceEndMode)
+                    }
+                    className="w-full min-w-0 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                  >
+                    <option value="count">Kết thúc lặp sau số lần</option>
+                    <option value="endDate">Kết thúc lặp đến ngày</option>
+                    <option value="never">Không kết thúc</option>
+                  </select>
+                )}
 
-                    {recurrenceEndMode === 'count' && (
-                      <div className="group relative">
-                        <input
-                          type="number"
-                          min={1}
-                          max={31}
-                          value={recurrenceCount}
-                          onChange={(e) => setRecurrenceCount(e.target.value)}
-                          title="Tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp lại"
-                          className={`w-24 rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
-                            isRecurrenceCountOverLimit
-                              ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                              : 'border-line focus:border-brand-400 focus:ring-brand-100'
-                          }`}
-                        />
-                        <div
-                          role="tooltip"
-                          className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-52 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
-                            isRecurrenceCountOverLimit ? 'bg-red-600' : 'bg-ink-900'
-                          }`}
-                        >
-                          {isRecurrenceCountOverLimit
-                            ? 'Vượt quá giới hạn! Tối đa 31 ngày (1 tháng).'
-                            : 'Giới hạn tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp.'}
-                        </div>
-                      </div>
-                    )}
-                    {recurrenceEndMode === 'endDate' && (
-                      <div className="group relative flex-1">
-                        <input
-                          type="date"
-                          min={startDateKey || undefined}
-                          max={maxRecurrenceEndDateKey || undefined}
-                          value={recurrenceEndDate}
-                          onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                          title={
-                            maxRecurrenceEndDateLabel
-                              ? `Các ngày sau ${maxRecurrenceEndDateLabel} vượt quá giới hạn 31 ngày (1 tháng)`
-                              : 'Giới hạn tối đa 31 ngày (1 tháng)'
-                          }
-                          className={`w-full rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
-                            isRecurrenceEndDateOverLimit
-                              ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                              : 'border-line focus:border-brand-400 focus:ring-brand-100'
-                          }`}
-                        />
-                        {maxRecurrenceEndDateLabel && (
-                          <div
-                            role="tooltip"
-                            className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-64 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
-                              isRecurrenceEndDateOverLimit ? 'bg-red-600' : 'bg-ink-900'
-                            }`}
-                          >
-                            {isRecurrenceEndDateOverLimit
-                              ? `Ngày đã chọn vượt quá giới hạn 31 ngày! Chỉ hỗ trợ tối đa đến ${maxRecurrenceEndDateLabel}.`
-                              : `Giới hạn tối đa 31 ngày (1 tháng): chỉ chọn được đến ${maxRecurrenceEndDateLabel}.`}
-                          </div>
-                        )}
+                {recurrenceFreq !== 'NONE' && recurrenceEndMode === 'count' && (
+                  <div className="group relative min-w-0">
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={recurrenceCount}
+                      onChange={(e) => setRecurrenceCount(e.target.value)}
+                      title="Tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp lại"
+                      className={`w-full min-w-0 rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
+                        isRecurrenceCountOverLimit
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                          : 'border-line focus:border-brand-400 focus:ring-brand-100'
+                      }`}
+                    />
+                    <div
+                      role="tooltip"
+                      className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-52 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+                        isRecurrenceCountOverLimit ? 'bg-red-600' : 'bg-ink-900'
+                      }`}
+                    >
+                      {isRecurrenceCountOverLimit
+                        ? 'Vượt quá giới hạn! Tối đa 31 ngày (1 tháng).'
+                        : 'Giới hạn tối đa 31 ngày (1 tháng) cho mỗi chuỗi lặp.'}
+                    </div>
+                  </div>
+                )}
+
+                {recurrenceFreq !== 'NONE' && recurrenceEndMode === 'endDate' && (
+                  <div className="group relative min-w-0">
+                    <input
+                      type="date"
+                      min={startDateKey || undefined}
+                      max={maxRecurrenceEndDateKey || undefined}
+                      value={recurrenceEndDate}
+                      onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                      title={
+                        maxRecurrenceEndDateLabel
+                          ? `Các ngày sau ${maxRecurrenceEndDateLabel} vượt quá giới hạn 31 ngày (1 tháng)`
+                          : 'Giới hạn tối đa 31 ngày (1 tháng)'
+                      }
+                      className={`w-full min-w-0 rounded-xl border bg-white px-3 py-2 text-sm tabular-nums text-ink-800 focus:outline-none focus:ring-2 ${
+                        isRecurrenceEndDateOverLimit
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                          : 'border-line focus:border-brand-400 focus:ring-brand-100'
+                      }`}
+                    />
+                    {maxRecurrenceEndDateLabel && (
+                      <div
+                        role="tooltip"
+                        className={`pointer-events-none absolute bottom-full right-0 z-20 mb-1.5 w-64 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lift transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+                          isRecurrenceEndDateOverLimit ? 'bg-red-600' : 'bg-ink-900'
+                        }`}
+                      >
+                        {isRecurrenceEndDateOverLimit
+                          ? `Ngày đã chọn vượt quá giới hạn 31 ngày! Chỉ hỗ trợ tối đa đến ${maxRecurrenceEndDateLabel}.`
+                          : `Giới hạn tối đa 31 ngày (1 tháng): chỉ chọn được đến ${maxRecurrenceEndDateLabel}.`}
                       </div>
                     )}
                   </div>
